@@ -2,7 +2,7 @@
 //!
 //! Авторизация по cookie из WebView приложения: SAPISID живёт долго,
 //! а заголовок SAPISIDHASH пересчитывается из него на каждый запрос
-//! (SHA1 от "<ts> <origin> <sapisid>"). Проверка сессии - InnerTube
+//! (SHA1 от "<ts> <sapisid> <origin>"). Проверка сессии - InnerTube
 //! `account/account_menu` - возвращает имя аккаунта.
 
 use std::collections::HashMap;
@@ -110,7 +110,8 @@ pub fn sapisid_hash(headers: &HashMap<String, String>) -> Option<String> {
 fn sapisid_hash_at(headers: &HashMap<String, String>, ts: u64) -> Option<String> {
     let sapisid = sapisid_from_cookie(headers)?;
     let mut hasher = Sha1::new();
-    hasher.update(format!("{ts} {ORIGIN} {sapisid}"));
+    // Порядок важен: "<ts> <sapisid> <origin>".
+    hasher.update(format!("{ts} {sapisid} {ORIGIN}"));
     let digest = hasher.finalize();
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
     Some(format!("SAPISIDHASH {ts}_{hex}"))
@@ -343,12 +344,12 @@ mod tests {
 
     #[test]
     fn sapisidhash_matches_known_vector() {
-        // sha1("1700000000 https://music.youtube.com abc123")
+        // sha1("1700000000 abc123 https://music.youtube.com")
         let mut h = HashMap::new();
         h.insert("cookie".into(), "SID=1; SAPISID=abc123".into());
         assert_eq!(
             sapisid_hash_at(&h, 1_700_000_000).as_deref(),
-            Some("SAPISIDHASH 1700000000_a17d47db3103e2a49c91dea0ac7cbe1d4e6fc993")
+            Some("SAPISIDHASH 1700000000_597a8411c1c01f9c14cea84b6ec377b76d93be6e")
         );
     }
 }
