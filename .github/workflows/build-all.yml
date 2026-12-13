@@ -239,5 +239,4 @@ jobs:
             dist-artifacts/**/*.rpm
             dist-artifacts/**/*.dmg
             dist-artifacts/**/*.exe
-            dist-artifacts/**/*.msi
             dist-artifacts/**/*.apk
