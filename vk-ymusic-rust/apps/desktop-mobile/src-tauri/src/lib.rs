@@ -1,11 +1,15 @@
-//! Команды Tauri: тонкая обёртка над CDK. Вся логика — в CDK.
+//! Команды Tauri: тонкая обёртка над CDK. Вся логика - в CDK.
 //!
-//! Авторизация — только через cURL, как в рабочем Python-скрипте:
-//! YouTube Music — заголовки запроса с music.youtube.com,
-//! VK — access_token из запроса eventHub.getToken.
+//! Авторизация без ручных действий: пользователь
+//! входит в сервис в окне WebView приложения, приложение забирает
+//! cookie сессии из этого окна и само проверяет доступ:
+//! - YouTube Music: cookie SAPISID, SAPISIDHASH считается на лету;
+//! - VK: cookie remixsid, web-токен минтится автоматически.
+
+use std::collections::{HashMap, HashSet};
 
 use serde_json::json;
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use vk_ymusic_cdk::config::EngineConfig;
 use vk_ymusic_cdk::domain::account::AccountKey;
 use vk_ymusic_cdk::engine::SyncEngine;
@@ -14,11 +18,12 @@ use vk_ymusic_cdk::provider::vk::VkProvider;
 use vk_ymusic_cdk::provider::youtube::YoutubeMusicProvider;
 use vk_ymusic_cdk::provider::ProviderId;
 use vk_ymusic_cdk::storage::SqliteStore;
-use vk_ymusic_cdk::transport::curl::{extract_vk_access_token, parse_curl_headers};
 
 pub struct AppState {
     pub engine: SyncEngine,
 }
+
+const BROWSER_UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
 
 fn dummy_account(provider: ProviderId) -> AccountKey {
     AccountKey {
@@ -31,16 +36,46 @@ fn youtube_file(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     let dir = app
         .path()
         .app_data_dir()
-        .map_err(|e| format!("не задан каталог данных приложения: {e}"))?;
-    Ok(dir.join("browser.json"))
+        .map_err(|e| format!("Не задан каталог данных приложения: {e}"))?;
+    Ok(dir.join("youtube_session.json"))
 }
 
 fn vk_file(app: &AppHandle) -> Result<std::path::PathBuf, String> {
     let dir = app
         .path()
         .app_data_dir()
-        .map_err(|e| format!("не задан каталог данных приложения: {e}"))?;
+        .map_err(|e| format!("Не задан каталог данных приложения: {e}"))?;
     Ok(dir.join("vk_session.json"))
+}
+
+fn write_json(app: &AppHandle, name: &str, value: &serde_json::Value) -> Result<(), String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("Не задан каталог данных приложения: {e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join(name), serde_json::to_string_pretty(value).unwrap())
+        .map_err(|e| e.to_string())
+}
+
+/// Собирает cookie из окна WebView по доменам (httpOnly доступны).
+fn collect_cookies(window: &WebviewWindow, domains: &[&str]) -> Result<String, String> {
+    let cookies = window
+        .cookies()
+        .map_err(|e| format!("Не удалось прочитать cookie из окна входа: {e}"))?;
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut parts: Vec<String> = Vec::new();
+    for cookie in cookies {
+        let domain = cookie.domain().unwrap_or_default();
+        if !domains.iter().any(|d| domain.contains(d)) {
+            continue;
+        }
+        let name = cookie.name().to_owned();
+        if seen.insert(name.clone()) {
+            parts.push(format!("{}={}", name, cookie.value()));
+        }
+    }
+    Ok(parts.join("; "))
 }
 
 async fn youtube_status(app: &AppHandle) -> serde_json::Value {
@@ -53,17 +88,27 @@ async fn youtube_status(app: &AppHandle) -> serde_json::Value {
         Err(_) => {
             return json!({
                 "loggedIn": false, "name": null,
-                "message": "Не выполнен вход. Вставьте cURL с music.youtube.com (см. инструкцию на карточке)."
+                "message": "Не выполнен вход. Нажмите «Войти» на карточке YouTube Music."
             })
         }
     };
-    let headers: std::collections::HashMap<String, String> =
-        serde_json::from_str(&raw).unwrap_or_default();
+    let value: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+    let cookie = value.get("cookie").and_then(|v| v.as_str()).unwrap_or_default().to_owned();
+    let mut headers: HashMap<String, String> = HashMap::new();
+    headers.insert("cookie".into(), cookie);
+    headers.insert(
+        "user-agent".into(),
+        value
+            .get("user_agent")
+            .and_then(|v| v.as_str())
+            .unwrap_or(BROWSER_UA)
+            .to_owned(),
+    );
     let yt = YoutubeMusicProvider::new(dummy_account(ProviderId::YoutubeMusic), headers);
     match yt.account_name().await {
         Ok(Some(name)) => json!({"loggedIn": true, "name": name.clone(), "message": format!("Вы вошли как {name}")}),
-        Ok(None) => json!({"loggedIn": false, "name": null, "message": "Сохранённые данные не авторизуют. Вставьте свежий cURL."}),
-        Err(e) => json!({"loggedIn": false, "name": null, "message": format!("Проверка не пройдена: {e}")}),
+        Ok(None) => json!({"loggedIn": false, "name": null, "message": "Сохранённые cookie не авторизуют. Войдите заново кнопкой на карточке."}),
+        Err(e) => json!({"loggedIn": false, "name": null, "message": format!("Проверка YouTube Music не пройдена: {e}")}),
     }
 }
 
@@ -77,26 +122,23 @@ async fn vk_status(app: &AppHandle) -> serde_json::Value {
         Err(_) => {
             return json!({
                 "loggedIn": false, "name": null,
-                "message": "Не выполнен вход. Вставьте cURL запроса eventHub.getToken с vk.com (см. инструкцию на карточке)."
+                "message": "Не выполнен вход. Нажмите «Войти» на карточке ВКонтакте."
             })
         }
     };
     let value: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
-    let token = value
-        .get("access_token")
-        .and_then(|v| v.as_str())
-        .map(str::to_owned);
-    let vk = VkProvider::new(dummy_account(ProviderId::Vk), token);
+    let cookie = value.get("cookie").and_then(|v| v.as_str()).unwrap_or_default().to_owned();
+    let vk = VkProvider::new(dummy_account(ProviderId::Vk), cookie);
     match vk.profile_name().await {
         Ok(Some(name)) if !name.is_empty() => {
             json!({"loggedIn": true, "name": name.clone(), "message": format!("Вы вошли как {name}")})
         }
-        Ok(_) => json!({"loggedIn": false, "name": null, "message": "Сохранённый токен не работает. Вставьте свежий cURL."}),
-        Err(e) => json!({"loggedIn": false, "name": null, "message": format!("Проверка не пройдена: {e}")}),
+        Ok(_) => json!({"loggedIn": false, "name": null, "message": "Сохранённые cookie не авторизуют. Войдите заново кнопкой на карточке."}),
+        Err(e) => json!({"loggedIn": false, "name": null, "message": format!("Проверка VK не пройдена: {e}")}),
     }
 }
 
-/// Статус обеих сессий (проверяет сохранённые cURL/токены по сети).
+/// Статус обеих сессий по сохранённым cookie.
 #[tauri::command]
 async fn session_status(app: AppHandle) -> Result<serde_json::Value, String> {
     let yt = youtube_status(&app).await;
@@ -104,73 +146,67 @@ async fn session_status(app: AppHandle) -> Result<serde_json::Value, String> {
     Ok(json!({"youtube": yt, "vk": vk}))
 }
 
-/// Вход в YouTube Music по cURL: парсит заголовки, сохраняет browser.json,
-/// проверяет сессию через InnerTube account_menu.
+fn login_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
+    app.get_webview_window(label)
+        .ok_or_else(|| "Окно входа не открыто. Сначала нажмите «Войти» и завершите вход в нём, окно не закрывайте.".to_owned())
+}
+
+/// Забирает cookie YouTube из окна входа, сохраняет и проверяет сессию.
 #[tauri::command]
-async fn import_youtube_curl(app: AppHandle, curl: String) -> Result<serde_json::Value, String> {
-    let headers = parse_curl_headers(&curl);
-    let has_auth = headers.get("authorization").is_some_and(|v| v.contains("SAPISIDHASH"));
-    let has_cookie = headers.get("cookie").is_some_and(|v| v.contains("SAPISID"));
-    if !has_auth || !has_cookie {
+async fn grab_youtube_cookies(app: AppHandle) -> Result<serde_json::Value, String> {
+    let window = login_window(&app, "login-youtube")?;
+    let cookie = collect_cookies(&window, &["youtube.com", "google.com", "youtu.be"])?;
+    if !cookie.contains("SAPISID=") && !cookie.contains("SID=") {
         return Err(
-            "В cURL нет authorization/cookie с SAPISID. Скопируйте запрос с music.youtube.com, \
-             будучи авторизованным (Copy as cURL), и вставьте целиком."
+            "В окне ещё нет входа в Google. Войдите в аккаунт в открывшемся окне и нажмите кнопку ещё раз."
                 .into(),
         );
     }
+    write_json(
+        &app,
+        "youtube_session.json",
+        &json!({"cookie": cookie.clone(), "user_agent": BROWSER_UA}),
+    )?;
 
-    let path = youtube_file(&app)?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let text = serde_json::to_string_pretty(&headers).map_err(|e| e.to_string())?;
-    std::fs::write(&path, text).map_err(|e| e.to_string())?;
-
+    let mut headers: HashMap<String, String> = HashMap::new();
+    headers.insert("cookie".into(), cookie);
+    headers.insert("user-agent".into(), BROWSER_UA.into());
     let yt = YoutubeMusicProvider::new(dummy_account(ProviderId::YoutubeMusic), headers);
     match yt.account_name().await {
         Ok(Some(name)) => Ok(json!({
             "loggedIn": true, "name": name.clone(),
-            "message": format!("Вы вошли в YouTube Music как {name}")
+            "message": format!("Вы вошли в YouTube Music как {name}. Cookie сохранены.")
         })),
         Ok(None) => Err(
-            "Сервер не подтвердил авторизацию. Куки протухли или вставлены не полностью — \
-             скопируйте свежий cURL с music.youtube.com."
+            "Cookie забраны, но сервер не подтвердил вход. Проверьте, что в окне выполнен вход именно в тот аккаунт, и нажмите ещё раз."
                 .into(),
         ),
         Err(e) => Err(format!("Проверка YouTube Music не пройдена: {e}")),
     }
 }
 
-/// Вход в VK по cURL: извлекает access_token, сохраняет сессию, проверяет users.get.
+/// Забирает cookie VK из окна входа, сохраняет и проверяет сессию
+/// (web-токен минтится из cookie автоматически внутри CDK).
 #[tauri::command]
-async fn import_vk_curl(app: AppHandle, curl: String) -> Result<serde_json::Value, String> {
-    let token = extract_vk_access_token(&curl);
-    let headers = parse_curl_headers(&curl);
-    let cookie = headers.get("cookie").cloned().unwrap_or_default();
-    if token.is_none() && !cookie.contains("remixsid") {
+async fn grab_vk_cookies(app: AppHandle) -> Result<serde_json::Value, String> {
+    let window = login_window(&app, "login-vk")?;
+    let cookie = collect_cookies(&window, &["vk.ru", "vk.com"])?;
+    if !cookie.contains("remixsid=") {
         return Err(
-            "В cURL нет access_token и remixsid. На vk.com откройте DevTools (F12) → Network \
-             → XHR → F5 и скопируйте запрос web.api.vk.ru/method/eventHub.getToken (Copy as cURL)."
+            "В окне ещё нет входа во ВКонтакте (нет remixsid). Войдите в аккаунт в открывшемся окне и нажмите кнопку ещё раз."
                 .into(),
         );
     }
+    write_json(&app, "vk_session.json", &json!({"cookie": cookie.clone()}))?;
 
-    let path = vk_file(&app)?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let payload = json!({"access_token": token, "cookie": cookie});
-    std::fs::write(&path, serde_json::to_string_pretty(&payload).unwrap())
-        .map_err(|e| e.to_string())?;
-
-    let vk = VkProvider::new(dummy_account(ProviderId::Vk), token);
+    let vk = VkProvider::new(dummy_account(ProviderId::Vk), cookie);
     match vk.profile_name().await {
         Ok(Some(name)) if !name.is_empty() => Ok(json!({
             "loggedIn": true, "name": name.clone(),
-            "message": format!("Вы вошли во ВКонтакте как {name}")
+            "message": format!("Вы вошли во ВКонтакте как {name}. Cookie сохранены, токен обновляется автоматически.")
         })),
         Ok(_) => Err(
-            "Токен не принят VK. Скопируйте свежий cURL запроса eventHub.getToken."
+            "Cookie забраны, но VK не подтвердил сессию. Проверьте вход в окне и нажмите ещё раз."
                 .into(),
         ),
         Err(e) => Err(format!("Проверка VK не пройдена: {e}")),
@@ -193,7 +229,7 @@ async fn open_login_window(app: AppHandle, provider: String) -> Result<serde_jso
     if let Some(window) = app.get_webview_window(label) {
         let _ = window.show();
         let _ = window.set_focus();
-        return Ok(json!({"opened": true, "message": "Окно входа уже открыто"}));
+        return Ok(json!({"opened": true, "message": "Окно входа уже открыто. Войдите в аккаунт, затем нажмите «Я вошёл, забрать куки»."}));
     }
 
     WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url.parse().map_err(|e: url::ParseError| e.to_string())?))
@@ -204,31 +240,30 @@ async fn open_login_window(app: AppHandle, provider: String) -> Result<serde_jso
 
     Ok(json!({
         "opened": true,
-        "message": "Откроется окно входа. Войдите в аккаунт, затем скопируйте cURL этого запроса (F12 → Network → XHR → ПКМ → Copy as cURL) и вставьте на карточку."
+        "message": "Откроется окно входа. Войдите в аккаунт там, затем вернитесь и нажмите «Я вошёл, забрать куки». Окно входа не закрывайте до нажатия."
     }))
 }
 
-/// Синхронизация: входная точка. Чтение/применение — через CDK-адаптеры.
+/// Синхронизация: входная точка. Чтение/применение - через CDK-адаптеры.
 #[tauri::command]
 async fn start_sync(state: State<'_, AppState>, direction: String) -> Result<serde_json::Value, String> {
     let _ = &state.engine;
     Ok(json!({
         "started": false,
         "direction": direction,
-        "message": "Вход выполнен. Полное чтение медиатеки и применение заменяются на CDK-адаптеры (fetch_snapshot/apply_ops) — они подключаются следующим шагом; авторизация уже сохраняется и проверяется."
+        "message": "Вход выполнен и сессии проверены. Чтение медиатеки и применение заменяются на CDK-адаптеры (fetch_snapshot/apply_ops) - подключаются следующим шагом."
     }))
 }
 
-/// Заглушка: реальная инициализация — через CDK после подключения
-/// провайдеров и хранилища в каталоге данных приложения.
+/// Заглушка инициализации движка в каталоге данных приложения.
 fn build_engine(app: &tauri::App) -> SyncEngine {
     let data_dir = app.path().app_data_dir().expect("app data dir");
     std::fs::create_dir_all(&data_dir).ok();
     let store = SqliteStore::open(&data_dir.join("vk-ymusic.db"))
         .expect("open sqlite store");
 
-    // TODO: зарегистрировать VkProvider / YoutubeMusicProvider через
-    // сохранённые cURL-сессии (browser.json / vk_session.json).
+    // TODO: зарегистрировать VkProvider / YoutubeMusicProvider
+    // с сохранёнными cookie-сессиями (youtube_session.json / vk_session.json).
     SyncEngine::new(
         vec![],
         std::sync::Arc::new(store),
@@ -249,8 +284,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             session_status,
-            import_youtube_curl,
-            import_vk_curl,
+            grab_youtube_cookies,
+            grab_vk_cookies,
             open_login_window,
             start_sync
         ])

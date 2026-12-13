@@ -3,42 +3,38 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>VK → YouTube Music</title>
+    <title>VK - YouTube Music</title>
   </head>
   <body>
     <main id="app">
       <header>
-        <h1>VK → YouTube Music</h1>
-        <p class="hint">Синхронизация медиатеки ВКонтакте и YouTube Music. Вход — только через cURL, как в Python-версии проекта.</p>
+        <h1>VK - YouTube Music</h1>
+        <p class="hint">Синхронизация медиатеки ВКонтакте и YouTube Music. Вход - окно внутри приложения: логинитесь как обычно, приложение само заберёт cookie сессии.</p>
       </header>
 
       <section class="cards">
         <article class="card">
           <h2>YouTube Music</h2>
-          <p class="status" id="yt-status">Статус: проверяю сохранённую сессию…</p>
+          <p class="status" id="yt-status">Статус: проверяю сохранённую сессию...</p>
           <ol class="steps">
-            <li>Войдите в аккаунт на <b>music.youtube.com</b>.</li>
-            <li><b>F12</b> → вкладка <b>Network</b> → фильтр <b>XHR</b> → <b>F5</b>.</li>
-            <li>Правый клик по запросу <b>browse</b>/<b>search</b> → <b>Copy → Copy as cURL</b>.</li>
-            <li>Вставьте cURL ниже и нажмите «Войти».</li>
+            <li>Нажмите «Войти» - откроется окно YouTube Music.</li>
+            <li>Войдите в свой Google-аккаунт прямо в этом окне.</li>
+            <li>Вернитесь сюда и нажмите «Я вошёл, забрать куки» (окно входа не закрывайте).</li>
           </ol>
-          <textarea id="yt-curl" rows="4" placeholder="curl 'https://music.youtube.com/youtubei/v1/browse…' -H 'Authorization: SAPISIDHASH …' …"></textarea>
-          <button id="yt-login">Войти в YouTube Music</button>
-          <button id="yt-open" class="secondary">Открыть окно входа</button>
+          <button id="yt-open">Войти в YouTube Music</button>
+          <button id="yt-grab" class="secondary">Я вошёл, забрать куки</button>
         </article>
 
         <article class="card">
           <h2>ВКонтакте</h2>
-          <p class="status" id="vk-status">Статус: проверяю сохранённую сессию…</p>
+          <p class="status" id="vk-status">Статус: проверяю сохранённую сессию...</p>
           <ol class="steps">
-            <li>Войдите в аккаунт на <b>vk.com</b>.</li>
-            <li><b>F12</b> → вкладка <b>Network</b> → фильтр <b>XHR</b> → <b>F5</b>.</li>
-            <li>Правый клик по запросу <b>web.api.vk.ru/method/eventHub.getToken</b> → <b>Copy → Copy as cURL</b> (внутри есть <code>access_token=vk1.a…</code>).</li>
-            <li>Вставьте cURL ниже и нажмите «Войти».</li>
+            <li>Нажмите «Войти» - откроется окно ВКонтакте.</li>
+            <li>Войдите в свой аккаунт прямо в этом окне.</li>
+            <li>Вернитесь сюда и нажмите «Я вошёл, забрать куки» (окно входа не закрывайте). Токен из cookie приложение получит само и будет обновлять автоматически.</li>
           </ol>
-          <textarea id="vk-curl" rows="4" placeholder="curl 'https://web.api.vk.ru/method/eventHub.getToken…' --data-raw 'access_token=vk1.a.…'"></textarea>
-          <button id="vk-login">Войти во ВКонтакте</button>
-          <button id="vk-open" class="secondary">Открыть окно входа</button>
+          <button id="vk-open">Войти во ВКонтакте</button>
+          <button id="vk-grab" class="secondary">Я вошёл, забрать куки</button>
         </article>
       </section>
 
@@ -46,18 +42,18 @@
         <h2>Синхронизация</h2>
         <label>
           <input type="radio" name="direction" value="vk-to-youtube" checked />
-          VK → YouTube Music
+          VK - YouTube Music
         </label>
         <label>
           <input type="radio" name="direction" value="youtube-to-vk" />
-          YouTube Music → VK
+          YouTube Music - VK
         </label>
         <label>
           <input type="radio" name="direction" value="two-way" />
           Двусторонняя (по слепку)
         </label>
         <button id="sync-start" disabled>Запустить синхронизацию</button>
-        <p class="note" id="sync-status">Сначала войдите в оба аккаунта — кнопка активируется после успешной проверки сессий.</p>
+        <p class="note" id="sync-status">Сначала войдите в оба аккаунта - кнопка активируется после успешной проверки сессий.</p>
       </section>
     </main>
     <script type="module" src="/src/main.ts"></script>

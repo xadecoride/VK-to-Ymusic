@@ -1,8 +1,9 @@
 //! Адаптер YouTube Music.
 //!
-//! Авторизация — заголовки браузера (browser.json / cURL): Cookie с
-//! SAPISID и SAPISIDHASH, пересчитываемый на каждый запрос, как в
-//! ytmusicapi. Проверка сессии — InnerTube `account/account_menu`.
+//! Авторизация по cookie из WebView приложения: SAPISID живёт долго,
+//! а заголовок SAPISIDHASH пересчитывается из него на каждый запрос
+//! (SHA1 от "<ts> <origin> <sapisid>"). Проверка сессии - InnerTube
+//! `account/account_menu` - возвращает имя аккаунта.
 
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -17,14 +18,21 @@ use crate::domain::operation::{BatchOutcome, OperationBatch};
 use crate::domain::track::TrackQuery;
 use crate::error::ProviderError;
 use crate::snapshot::FetchedSnapshot;
-use crate::transport::curl::cookie_value;
+
+/// Достаёт значение cookie по имени из строки Cookie.
+pub fn cookie_value<'a>(cookie_header: &'a str, name: &str) -> Option<&'a str> {
+    cookie_header.split(';').find_map(|part| {
+        let part = part.trim();
+        part.strip_prefix(&format!("{name}="))
+    })
+}
 
 const ORIGIN: &str = "https://music.youtube.com";
 const ACCOUNT_MENU_URL: &str =
     "https://music.youtube.com/youtubei/v1/account/account_menu?prettyPrint=false";
 const API_KEY: &str = "AIzaSyC9XL3ZjWddXya6X74dZFVfPV4SxWI2FbA";
 
-/// Пересчитывает SAPISIDHASH из куки SAPISID (алгоритм ytmusicapi).
+/// Пересчитывает SAPISIDHASH из cookie SAPISID.
 pub fn sapisid_hash(headers: &HashMap<String, String>) -> Option<String> {
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -170,8 +178,7 @@ impl MusicProvider for YoutubeMusicProvider {
         &self,
         _cancel: CancellationToken,
     ) -> Result<FetchedSnapshot, ProviderError> {
-        // TODO: InnerTube browse (FEmusic_liked_playlist / VLPL...),
-        // как в ytmusicapi get_liked_songs / get_library_*.
+        // TODO: InnerTube browse понравившихся и библиотеки.
         unimplemented!("YoutubeMusicProvider::fetch_snapshot")
     }
 
@@ -180,7 +187,7 @@ impl MusicProvider for YoutubeMusicProvider {
         _batch: &OperationBatch,
         _cancel: CancellationToken,
     ) -> Result<BatchOutcome, ProviderError> {
-        // TODO: InnerTube like/like (как rate_song LIKE в ytmusicapi).
+        // TODO: InnerTube like/like с likeStatus=LIKE.
         unimplemented!("YoutubeMusicProvider::apply_ops")
     }
 
@@ -189,7 +196,7 @@ impl MusicProvider for YoutubeMusicProvider {
         _query: &TrackQuery,
         _cancel: CancellationToken,
     ) -> Result<Vec<super::TrackCandidate>, ProviderError> {
-        // TODO: InnerTube search с filter=songs (как в Python-версии).
+        // TODO: InnerTube search с фильтром songs.
         unimplemented!("YoutubeMusicProvider::search_tracks")
     }
 }
@@ -197,6 +204,12 @@ impl MusicProvider for YoutubeMusicProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_cookie_value() {
+        assert_eq!(cookie_value("SID=1; SAPISID=xyz; A=B", "SAPISID"), Some("xyz"));
+        assert_eq!(cookie_value("SID=1", "SAPISID"), None);
+    }
 
     #[test]
     fn sapisidhash_matches_known_vector() {

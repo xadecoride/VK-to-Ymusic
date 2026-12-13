@@ -20,7 +20,7 @@ impl Default for SchedulerConfig {
     }
 }
 
-/// Политика повторов (единый тип — из модуля транспорта).
+/// Политика повторов (единый тип - из модуля транспорта).
 pub use crate::transport::retry::RetryPolicy;
 
 /// Полная конфигурация SyncEngine.

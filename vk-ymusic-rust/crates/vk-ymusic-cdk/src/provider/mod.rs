@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use crate::domain::account::AccountKey;
 use crate::snapshot::FetchedSnapshot;
 
-/// Версия VK API (как в Python-версии).
+/// Версия публичного VK API (методы web.api.vk.ru используют WEB_API_VERSION).
 pub const VK_API_VERSION: &str = "5.131";
 
 /// Один кандидат на совпадение из поиска.

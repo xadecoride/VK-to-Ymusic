@@ -4,10 +4,10 @@ Serverless-приложение синхронизации медиатеки **
 
 ## Структура
 
-- `crates/vk-ymusic-cdk` — ядро на Rust (tokio, reqwest/rustls, rusqlite, keyring).
-- `apps/desktop-mobile` — Tauri 2 (Desktop + Android).
-- `docs/ARCHITECTURE.md` — инженерный документ.
-- `docs/subagent-gpt-6.3-astra-report.md` — архитектурный отчёт `gpt-6.3-astra` (high thinking, Zo MCP).
+- `crates/vk-ymusic-cdk` - ядро на Rust (tokio, reqwest/rustls, rusqlite, keyring).
+- `apps/desktop-mobile` - Tauri 2 (Desktop + Android).
+- `docs/ARCHITECTURE.md` - инженерный документ.
+- `docs/subagent-gpt-6.3-astra-report.md` - архитектурный отчёт `gpt-6.3-astra` (high thinking, Zo MCP).
 
 ## Сборка
 
@@ -27,4 +27,4 @@ npx tauri android build --apk                       # Android
 
 Полный CI для 6 форматов: `.github/workflows/build-all.yml`.
 
-> ⚠️ Адаптеры провайдеров (`vk.rs`, `youtube.rs`) — каркас с `unimplemented!` в точках сетевого доступа; реализация закрывается под документированные интерфейсы сервисов.
+> ⚠️ Адаптеры провайдеров (`vk.rs`, `youtube.rs`) - каркас с `unimplemented!` в точках сетевого доступа; реализация закрывается под документированные интерфейсы сервисов.

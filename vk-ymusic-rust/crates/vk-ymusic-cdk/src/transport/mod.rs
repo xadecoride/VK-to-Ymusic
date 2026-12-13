@@ -1,7 +1,6 @@
 //! Транспорт: HTTP, авторизация, планировщик запросов, retry/backoff.
 
 pub mod auth;
-pub mod curl;
 pub mod http;
 pub mod retry;
 pub mod scheduler;

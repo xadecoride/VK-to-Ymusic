@@ -6,7 +6,7 @@ use crate::snapshot::diff::{DiffDirection, DiffEngine, DiffOptions};
 use crate::snapshot::model::{AccountSnapshot, SnapshotId};
 use crate::snapshot::FetchedSnapshot;
 
-/// Простейшая хронология (для каркаса; полноценная — поверх SQLite).
+/// Простейшая хронология (для каркаса; полноценная - поверх SQLite).
 #[derive(Debug, Default)]
 pub struct SnapshotHistory {
     by_time: BTreeMap<time::OffsetDateTime, SnapshotId>,

@@ -9,7 +9,7 @@ use crate::domain::track::TrackKey;
 
 use super::model::{AccountSnapshot, FetchedSnapshot};
 
-/// Результат diff'а — план из операций (ещё не применён).
+/// Результат diff'а - план из операций (ещё не применён).
 #[derive(Debug, Clone)]
 pub struct SnapshotDiff {
     pub operations: Vec<PlannedOperation>,
@@ -67,7 +67,7 @@ impl DiffEngine {
     }
 
     /// Строит план приведения `target` (текущее облако) к `base`
-    /// (желаемое состояние, обычно — прошлый слепок другого провайдера
+    /// (желаемое состояние, обычно - прошлый слепок другого провайдера
     /// или версия для отката).
     pub fn diff(&self, base: &AccountSnapshot, target: &FetchedSnapshot) -> SnapshotDiff {
         let mut ops = Vec::new();

@@ -38,7 +38,7 @@ pub struct SyncReport {
     pub errors: usize,
 }
 
-/// План синхронизации — результат preview, показывается пользователю.
+/// План синхронизации - результат preview, показывается пользователю.
 #[derive(Debug, Clone)]
 pub struct SyncPlan {
     pub diff: SnapshotDiff,
@@ -186,7 +186,7 @@ impl SyncEngine {
         }
     }
 
-    /// Получить последний слепок провайдера. `_account` — для будущих
+    /// Получить последний слепок провайдера. `_account` - для будущих
     /// мультиаккаунтных сценариев.
     #[allow(dead_code)]
     pub async fn latest_snapshot(

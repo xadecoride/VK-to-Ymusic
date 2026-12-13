@@ -36,7 +36,7 @@ pub struct AlbumMetadata {
 }
 
 /// Семантическая версия записи. Критично не потерять при нормализации:
-/// "Song (Live)" и "Song (Remix)" — разные записи.
+/// "Song (Live)" и "Song (Remix)" - разные записи.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TrackVersion {
     Studio,

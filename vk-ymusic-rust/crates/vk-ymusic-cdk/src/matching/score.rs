@@ -77,7 +77,7 @@ impl FuzzyMatcher {
 
         let duration_ok = match (query.duration_ms, candidate.duration_ms) {
             (Some(q), Some(c)) => q.abs_diff(c) <= DURATION_TOLERANCE_MS,
-            _ => true, // нет данных — не штрафуем
+            _ => true, // нет данных - не штрафуем
         };
 
         let score = self.title_weight * title_similarity + self.artist_weight * artist_score;
@@ -105,7 +105,7 @@ impl FuzzyMatcher {
 
     fn artist_score(&self, query_artists: &[String], candidate_artists: &[crate::domain::track::ArtistCredit]) -> f32 {
         if query_artists.is_empty() || candidate_artists.is_empty() {
-            // Если данных об исполнителях нет — нейтрально.
+            // Если данных об исполнителях нет - нейтрально.
             return 0.8;
         }
 

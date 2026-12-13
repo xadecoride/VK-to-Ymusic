@@ -9,8 +9,6 @@ interface SessionInfo {
 
 const ytStatus = document.querySelector<HTMLElement>("#yt-status");
 const vkStatus = document.querySelector<HTMLElement>("#vk-status");
-const ytCurl = document.querySelector<HTMLTextAreaElement>("#yt-curl");
-const vkCurl = document.querySelector<HTMLTextAreaElement>("#vk-curl");
 const syncButton = document.querySelector<HTMLButtonElement>("#sync-start");
 const syncStatus = document.querySelector<HTMLElement>("#sync-status");
 
@@ -20,7 +18,7 @@ let vkLoggedIn = false;
 function refreshSync() {
   if (syncButton) syncButton.disabled = !(ytLoggedIn && vkLoggedIn);
   if (syncStatus && ytLoggedIn && vkLoggedIn) {
-    syncStatus.textContent = "Оба аккаунта авторизованы — можно запускать синхронизацию.";
+    syncStatus.textContent = "Оба аккаунта авторизованы - можно запускать синхронизацию.";
   }
 }
 
@@ -45,45 +43,6 @@ async function refreshSessions() {
   refreshSync();
 }
 
-async function doLogin(
-  buttonId: string,
-  textarea: HTMLTextAreaElement | null,
-  statusEl: HTMLElement | null,
-  command: string,
-  prefix: string,
-  setLoggedIn: (v: boolean) => void,
-) {
-  const button = document.querySelector<HTMLButtonElement>(buttonId);
-  const curl = textarea?.value.trim() ?? "";
-  if (!curl) {
-    if (statusEl) statusEl.textContent = `${prefix}: сначала вставьте cURL (инструкция на карточке).`;
-    return;
-  }
-  if (button) button.disabled = true;
-  if (statusEl) statusEl.textContent = `${prefix}: проверяю и сохраняю сессию…`;
-  try {
-    const info = await invoke<SessionInfo>(command, { curl });
-    setLoggedIn(info.loggedIn);
-    show(statusEl, info, prefix);
-  } catch (e) {
-    setLoggedIn(false);
-    if (statusEl) {
-      statusEl.textContent = `${prefix}: ${String(e)}`;
-      statusEl.classList.add("err");
-    }
-  } finally {
-    if (button) button.disabled = false;
-    refreshSync();
-  }
-}
-
-document.querySelector("#yt-login")?.addEventListener("click", () =>
-  doLogin("#yt-login", ytCurl, ytStatus, "import_youtube_curl", "YouTube Music", (v) => (ytLoggedIn = v)),
-);
-document.querySelector("#vk-login")?.addEventListener("click", () =>
-  doLogin("#vk-login", vkCurl, vkStatus, "import_vk_curl", "ВКонтакте", (v) => (vkLoggedIn = v)),
-);
-
 async function openWindow(provider: "youtube" | "vk", statusEl: HTMLElement | null, prefix: string) {
   try {
     const res = await invoke<{ message: string }>("open_login_window", { provider });
@@ -93,14 +52,42 @@ async function openWindow(provider: "youtube" | "vk", statusEl: HTMLElement | nu
   }
 }
 
+async function grabCookies(
+  command: string,
+  statusEl: HTMLElement | null,
+  prefix: string,
+  setLoggedIn: (v: boolean) => void,
+) {
+  if (statusEl) statusEl.textContent = `${prefix}: забираю cookie из окна входа и проверяю сессию...`;
+  try {
+    const info = await invoke<SessionInfo>(command);
+    setLoggedIn(info.loggedIn);
+    show(statusEl, info, prefix);
+  } catch (e) {
+    setLoggedIn(false);
+    if (statusEl) {
+      statusEl.textContent = `${prefix}: ${String(e)}`;
+      statusEl.classList.add("err");
+    }
+  } finally {
+    refreshSync();
+  }
+}
+
 document.querySelector("#yt-open")?.addEventListener("click", () => openWindow("youtube", ytStatus, "YouTube Music"));
 document.querySelector("#vk-open")?.addEventListener("click", () => openWindow("vk", vkStatus, "ВКонтакте"));
+document.querySelector("#yt-grab")?.addEventListener("click", () =>
+  grabCookies("grab_youtube_cookies", ytStatus, "YouTube Music", (v) => (ytLoggedIn = v)),
+);
+document.querySelector("#vk-grab")?.addEventListener("click", () =>
+  grabCookies("grab_vk_cookies", vkStatus, "ВКонтакте", (v) => (vkLoggedIn = v)),
+);
 
 syncButton?.addEventListener("click", async () => {
   const direction =
     document.querySelector<HTMLInputElement>('input[name="direction"]:checked')?.value ?? "vk-to-youtube";
   if (syncButton) syncButton.disabled = true;
-  if (syncStatus) syncStatus.textContent = "Запускаю синхронизацию…";
+  if (syncStatus) syncStatus.textContent = "Запускаю синхронизацию...";
   try {
     const res = await invoke<{ message: string }>("start_sync", { direction });
     if (syncStatus) syncStatus.textContent = res.message;

@@ -1,14 +1,14 @@
-# vk-ymusic (Rust) — инженерный документ
+# vk-ymusic (Rust) - инженерный документ
 
 > Фундамент архитектуры: отчёт `gpt-6.3-astra` (high thinking, через Zo MCP)
-> в `docs/subagent-gpt-6.3-astra-report.md`. Ниже — синтез и практические
+> в `docs/subagent-gpt-6.3-astra-report.md`. Ниже - синтез и практические
 > каркасы, реализованные в этом репозитории.
 
 ## 1. Архитектурные решения (синтез)
 
 | Решение | Значение | Обоснование |
 |---|---|---|
-| Форма | **Local-First + Hexagonal (Ports & Adapters) + Functional Core / Imperative Shell** | Вся бизнес-логика — в `vk-ymusic-cdk`; UI ничего не знает о сети; CDK ничего не знает о Tauri/WebView |
+| Форма | **Local-First + Hexagonal (Ports & Adapters) + Functional Core / Imperative Shell** | Вся бизнес-логика - в `vk-ymusic-cdk`; UI ничего не знает о сети; CDK ничего не знает о Tauri/WebView |
 | Runtime | **tokio (single runtime)**, structured concurrency (`JoinSet`, `CancellationToken`, `try_join!`) | Контролируемый жизненный цикл задач, отмена, никаких вложенных `block_on` |
 | HTTP | `reqwest` + `rustls` (единый TLS на всех платформах, предсказуемый в CI и на Android) | Без зависимостей от системного OpenSSL |
 | Хранилище | `rusqlite` (bundled) в выделенном SQLite-акторе с единственным writer, WAL, `synchronous=FULL` | Транзакционность; нет сложности async-DB |
@@ -21,48 +21,58 @@
 | Матчинг | Многоступенчатый: normalize → tokenize → взвешенный скор (Jaccard + артисты) → ±3с | Псевдокод и реализация в `matching/` |
 
 Ключевые компромиссы:
-- **dynamic dispatch (`Arc<dyn MusicProvider>`)** вместо generic-параметров — расширяемость, mock-тесты, мультиаккаунтность;
-- **не встраивать приватные клиентские секреты** в бинарники — при наличии официального OAuth использовать Authorization Code + PKCE с системным браузером; приватная cookie-эмуляция поддерживается как опция, но официальные пути аутентификации — приоритет;
-- **HTTP-редиректы отключены** (`Policy::none()`) — чистый контроль статусов;
+- **dynamic dispatch (`Arc<dyn MusicProvider>`)** вместо generic-параметров - расширяемость, mock-тесты, мультиаккаунтность;
+- **не встраивать приватные клиентские секреты** в бинарники - при наличии официального OAuth использовать Authorization Code + PKCE с системным браузером; приватная cookie-эмуляция поддерживается как опция, но официальные пути аутентификации - приоритет;
+- **HTTP-редиректы отключены** (`Policy::none()`) - чистый контроль статусов;
 - **capability-модель** на провайдерах, чтобы ядро не обещало то, чего нет у API.
 
 ## 2. Схема работы с cookie и WebView
 
-### 2.1. Процесс входа
+### 2.1. Процесс входа (только WebView и cookie)
+
+Ручного копирования чего-либо не требуется. Единственный путь входа:
 
 ```text
-Пользователь нажимает «Войти через VK / YouTube»
-        │
-        ▼
-┌───────────────────────┐   ┌───────────────────────────┐
-│  Вариант A: WebView   │   │  Вариант B: ручной импорт │
-│  (встроенное окно)    │   │  (cookie-строка / JSON /  │
-│  штатный логин →      │   │   Netscape-файл)          │
-│  перехват cookie      │   │  валидация → сохранение   │
-└───────────┬───────────┘   └────────────┬──────────────┘
-            │                            │
-            ▼                            ▼
-     AuthorizationBroker::import_cookies()
-            │
-            ▼
-   Валидация: validate_session() → AuthState
-            │
-            ▼
-   Сохранение в системное secure storage
-   (keyring/keystore/keychain/cred manager)
+Кнопка «Войти» на карточке сервиса
+        |
+        v
+Окно WebView приложения (music.youtube.com или vk.com)
+        |
+        |  пользователь входит в аккаунт штатно:
+        |  логин, пароль, двухфакторка - глазами сам
+        v
+Кнопка «Я вошёл, забрать куки»
+        |
+        v
+window.cookies() в Tauri - все httpOnly cookie окна входа
+        |
+        +--> YouTube Music: cookie SAPISID -> SAPISIDHASH на лету
+        |    -> проверка InnerTube account/account_menu -> имя аккаунта
+        |
+        +--> VK: cookie remixsid -> POST login.vk.ru/?act=web_token
+             -> web-токен (около 18 минут), при error_code 5 минтится
+                заново из тех же cookie автоматически
+        |
+        v
+Сохранение cookie-сессии в каталоге данных приложения
+(файлы youtube_session.json / vk_session.json, вне репозитория)
 ```
+
+Сессии проверяются при каждом старте приложения. Cookie VK живут
+неделями, YouTube - месяцами; когда сервер перестаёт принимать
+сессию, достаточно повторить вход в окне.
 
 ### 2.2. Минимальные идентификаторы сессий
 
-| Сервис | Ключевые cookie | Дополнительно |
+| Сервис | Ключевые cookie | Как используется |
 |---|---|---|
-| VK | `remixsid`, `remixlang`, `remixstlid` | Заголовки `User-Agent`, `Referer: https://vk.com/`; при капче — остановка и требование действия пользователя |
-| YouTube Music | `SAPISID`, `__Secure-3PAPISID`, `SID` (+ заголовки `authorization: SAPISIDHASH …`, `x-goog-authuser`, `x-goog-visitor-id`) | InnerTube `youtubei/v1/account/account_menu`; SAPISIDHASH пересчитывается из SAPISID на каждый запрос |
+| VK | `remixsid` (httpOnly, домены .vk.ru/.vk.com) | POST `login.vk.ru/?act=web_token` (`version=1&app_id=6287487`, Origin https://vk.ru) -> web-токен; вызовы `web.api.vk.ru/method/*` с `client_id=6287487`; при капче - остановка и действие пользователя |
+| YouTube Music | `SAPISID`, `__Secure-3PAPISID`, `SID` | SAPISIDHASH пересчитывается из SAPISID на каждый запрос; проверка - InnerTube `youtubei/v1/account/account_menu` |
 
 ### 2.3. Безопасность
 
-- Cookie — только в secure storage; класс `secrecy::SecretString` при хранении в памяти;
-- В SQLite — только метаданные аккаунта (id, имя, ревизии, ссылки на секреты);
+- Cookie - только в secure storage; класс `secrecy::SecretString` при хранении в памяти;
+- В SQLite - только метаданные аккаунта (id, имя, ревизии, ссылки на секреты);
 - Слепки экспортируются зашифрованными (AES-GCM, ключ из системного хранилища).
 
 ## 3. Дизайн UI/UX (спецификация)
@@ -78,7 +88,7 @@
 Светлая тема:
   bg #F7F8FA  surface #FFFFFF  text #1A1B1E  text-dim #6B7080
 Радиус: 12px (карточки), 8px (кнопки)
-Типографика: Inter / system-ui; 13–15px body, 20px title
+Типографика: Inter / system-ui; 13-15px body, 20px title
 ```
 
 ### 3.2. Экраны
@@ -93,7 +103,7 @@
 ├─────────────────────────────────────────────┤
 │  YouTube Music                   [Войти / ⚙] │
 │  ● Статус: требуется перелогин               │
-│  —                                            │
+│  -                                            │
 └─────────────────────────────────────────────┘
 ```
 
@@ -114,7 +124,7 @@
 ```text
 Применяю: 43/125
 ██████████░░░░░░░░░░ 34%
-Сейчас: Imagine Dragons — Bones (VK → YM) ✓
+Сейчас: Imagine Dragons - Bones (VK → YM) ✓
 Последние: … 2 ошибки → «Показать детали»
 Спорные совпадения: 7 → [Решить]
 ```
@@ -161,12 +171,12 @@ vk-ymusic-rust/
 | Windows | `.exe` NSIS | `tauri build --bundles nsis` |
 | Android | `.apk` | `tauri android build --apk` (NDK) |
 
-CI: `.github/workflows/build-all.yml` (workflow_dispatch + теги v*). Подпись вносится через секреты репозитория (`APPLE_CERT`, `APPLE_NOTARY`, `WINDOWS_CERT` — шаги помечены TODO-комментариями).
+CI: `.github/workflows/build-all.yml` (workflow_dispatch + теги v*). Подпись вносится через секреты репозитория (`APPLE_CERT`, `APPLE_NOTARY`, `WINDOWS_CERT` - шаги помечены TODO-комментариями).
 
 ## 6. Маршрут развития
 
 1. Заполнить `VkProvider::fetch_snapshot` / `apply_ops` и `YoutubeMusicProvider` (документированные интерфейсы сервисов).
-2. Подключить `AuthorizationBroker` (WebView-авторизация Tauri + импорт cookie).
+2. Подключить `AuthorizationBroker` (WebView-вход и забор cookie из окна).
 3. UI-фронтенд (Vite + лёгкий веб-слой), команды Tauri.
 4. Журнал операций + reconciliation по `Unknown`.
 5. Шифрование экспортируемых слепков (AES-GCM).

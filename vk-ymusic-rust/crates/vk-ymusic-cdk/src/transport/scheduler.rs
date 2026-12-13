@@ -1,7 +1,7 @@
 //! Fair scheduler (actor): token bucket + deficit round robin.
 //!
 //! Один actor владеет очередями и bucket'ами; задачи получают permit
-//! через mpsc-канал. Конфигурация — в `config::SchedulerConfig`.
+//! через mpsc-канал. Конфигурация - в `config::SchedulerConfig`.
 
 use std::sync::Arc;
 use std::time::Duration;
