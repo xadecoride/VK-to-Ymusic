@@ -27,3 +27,7 @@ skills-lock.json
 .DS_Store
 .idea/
 .vscode/
+
+# JS сборки
+**/node_modules/
+**/dist/

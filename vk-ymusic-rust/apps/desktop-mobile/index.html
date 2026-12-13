@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VK-Ymusic Sync</title>
+  </head>
+  <body>
+    <main id="app">
+      <header>
+        <h1>VK-Ymusic Sync</h1>
+        <p class="hint">Синхронизация медиатеки ВКонтакте и Яндекс Музыки</p>
+      </header>
+
+      <section class="cards">
+        <article class="card">
+          <h2>ВКонтакте</h2>
+          <p class="status" id="vk-status">Статус: не авторизован</p>
+          <button id="vk-login">Войти через VK</button>
+        </article>
+
+        <article class="card">
+          <h2>Яндекс Музыка</h2>
+          <p class="status" id="ym-status">Статус: не авторизован</p>
+          <button id="ym-login">Войти через Яндекс</button>
+        </article>
+      </section>
+
+      <section class="sync">
+        <h2>Синхронизация</h2>
+        <label>
+          <input type="radio" name="direction" value="vk-to-ym" checked />
+          VK → Ymusic
+        </label>
+        <label>
+          <input type="radio" name="direction" value="ym-to-vk" />
+          Ymusic → VK
+        </label>
+        <label>
+          <input type="radio" name="direction" value="two-way" />
+          Двусторонняя (по слепку)
+        </label>
+        <button id="sync-start" disabled>Запустить синхронизацию</button>
+        <p class="note">Интерфейс-каркас: команды к CDK подключаются по мере реализации адаптеров провайдеров.</p>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
