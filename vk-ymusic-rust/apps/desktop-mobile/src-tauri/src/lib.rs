@@ -67,7 +67,9 @@ fn collect_cookies(window: &WebviewWindow, domains: &[&str]) -> Result<String, S
     let mut parts: Vec<String> = Vec::new();
     for cookie in cookies {
         let domain = cookie.domain().unwrap_or_default();
-        if !domains.iter().any(|d| domain.contains(d)) {
+        // Пустой домен = host-only cookie текущего окна входа: их тоже берём,
+        // окно выделено под один сервис, лишнего там почти нет.
+        if !domain.is_empty() && !domains.iter().any(|d| domain.contains(d)) {
             continue;
         }
         let name = cookie.name().to_owned();
@@ -156,9 +158,9 @@ fn login_window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
 async fn grab_youtube_cookies(app: AppHandle) -> Result<serde_json::Value, String> {
     let window = login_window(&app, "login-youtube")?;
     let cookie = collect_cookies(&window, &["youtube.com", "google.com", "youtu.be"])?;
-    if !cookie.contains("SAPISID=") && !cookie.contains("SID=") {
+    if !cookie.contains("__Secure-3PAPISID=") && !cookie.contains("SAPISID=") {
         return Err(
-            "В окне ещё нет входа в Google. Войдите в аккаунт в открывшемся окне и нажмите кнопку ещё раз."
+            "В окне ещё нет входа в Google (нет cookie SAPISID). Войдите в аккаунт в открывшемся окне и нажмите кнопку ещё раз."
                 .into(),
         );
     }

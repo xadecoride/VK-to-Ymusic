@@ -29,8 +29,74 @@ pub fn cookie_value<'a>(cookie_header: &'a str, name: &str) -> Option<&'a str> {
 
 const ORIGIN: &str = "https://music.youtube.com";
 const ACCOUNT_MENU_URL: &str =
-    "https://music.youtube.com/youtubei/v1/account/account_menu?prettyPrint=false";
-const API_KEY: &str = "AIzaSyC9XL3ZjWddXya6X74dZFVfPV4SxWI2FbA";
+    "https://music.youtube.com/youtubei/v1/account/account_menu";
+const API_KEY: &str = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
+
+/// Значение для SAPISIDHASH: сначала __Secure-3PAPISID, затем запасные SAPISID-варианты.
+pub fn sapisid_from_cookie(headers: &HashMap<String, String>) -> Option<String> {
+    let cookie = headers.get("cookie")?;
+    cookie_value(cookie, "__Secure-3PAPISID")
+        .or_else(|| cookie_value(cookie, "SAPISID"))
+        .or_else(|| cookie_value(cookie, "__Secure-1PAPISID"))
+        .map(str::to_owned)
+}
+
+/// Дата в формате yyyymmdd из unix-секунд (для clientVersion вида 1.20261025.12.00).
+pub fn date_stamp_from_unix(secs: u64) -> String {
+    // Алгоритм civil-from-days (Hinnant): days -> y/m/d без календаря системы.
+    let z = (secs / 86_400) as i64 + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{year:04}{m:02}{d:02}")
+}
+
+/// Ищет accountName рекурсивно (не зависит от точной структуры ответа).
+pub fn find_account_name(value: &serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::Object(map) => {
+            if let Some(account) = map.get("accountName") {
+                if let Some(text) = account
+                    .pointer("/runs/0/text")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                {
+                    return Some(text.to_owned());
+                }
+            }
+            for child in map.values() {
+                if let Some(found) = find_account_name(child) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        serde_json::Value::Array(items) => items.iter().find_map(find_account_name),
+        _ => None,
+    }
+}
+
+/// Достаёт VISITOR_DATA из ytcfg главной страницы (нужен для InnerTube).
+pub fn parse_visitor_data(html: &str) -> Option<String> {
+    let marker = "\"VISITOR_DATA\"";
+    let start = html.find(marker)? + marker.len();
+    let rest = &html[start..];
+    let quote_start = rest.find('"')? + 1;
+    let rest = &rest[quote_start..];
+    let quote_end = rest.find('"')?;
+    let value = &rest[..quote_end];
+    if value.is_empty() {
+        None
+    } else {
+        Some(value.to_owned())
+    }
+}
 
 /// Пересчитывает SAPISIDHASH из cookie SAPISID.
 pub fn sapisid_hash(headers: &HashMap<String, String>) -> Option<String> {
@@ -42,8 +108,7 @@ pub fn sapisid_hash(headers: &HashMap<String, String>) -> Option<String> {
 }
 
 fn sapisid_hash_at(headers: &HashMap<String, String>, ts: u64) -> Option<String> {
-    let cookie = headers.get("cookie")?;
-    let sapisid = cookie_value(cookie, "SAPISID")?;
+    let sapisid = sapisid_from_cookie(headers)?;
     let mut hasher = Sha1::new();
     hasher.update(format!("{ts} {ORIGIN} {sapisid}"));
     let digest = hasher.finalize();
@@ -96,18 +161,47 @@ impl YoutubeMusicProvider {
             .get("x-goog-authuser")
             .cloned()
             .unwrap_or_else(|| "0".into());
-        let visitor = self.headers.get("x-goog-visitor-id").cloned();
         let user_agent = self
             .headers
             .get("user-agent")
             .cloned()
             .unwrap_or_else(|| "Mozilla/5.0".into());
 
+        // Visitor id обязателен для InnerTube: без него сервер отдаёт
+        // гостевое меню даже с валидными cookie. Добываем с главной
+        // страницы (VISITOR_DATA в ytcfg), как это делает веб-клиент.
+        let visitor = match self.headers.get("x-goog-visitor-id") {
+            Some(v) if !v.is_empty() => Some(v.clone()),
+            _ => {
+                let page = client
+                    .get(ORIGIN)
+                    .header("cookie", cookie.clone())
+                    .header("user-agent", user_agent.clone())
+                    .send()
+                    .await
+                    .map_err(|e| ProviderError::Transport(crate::error::TransportError::Reqwest(e)))?;
+                if page.status().is_success() {
+                    let html = page.text().await.unwrap_or_default();
+                    parse_visitor_data(&html)
+                } else {
+                    None
+                }
+            }
+        };
+
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let client_version = format!("1.{}.01.00", date_stamp_from_unix(now_secs));
+
         let mut req = client
-            .post(format!("{ACCOUNT_MENU_URL}&key={API_KEY}"))
+            .post(format!("{ACCOUNT_MENU_URL}?alt=json&key={API_KEY}"))
             .header("authorization", authorization)
             .header("cookie", cookie)
             .header("x-goog-authuser", authuser)
+            .header("x-youtube-client-name", "67")
+            .header("x-youtube-client-version", "1.20261025.12.00")
             .header("content-type", "application/json")
             .header("origin", ORIGIN)
             .header("referer", "https://music.youtube.com/")
@@ -119,10 +213,11 @@ impl YoutubeMusicProvider {
             "context": {
                 "client": {
                     "clientName": "WEB_REMIX",
-                    "clientVersion": "1.20261025.12.00",
+                    "clientVersion": client_version,
                     "hl": "en",
                     "gl": "US"
-                }
+                },
+                "user": {}
             }
         });
         let resp = req.json(&body).send().await.map_err(|e| {
@@ -142,10 +237,14 @@ impl YoutubeMusicProvider {
             .json()
             .await
             .map_err(|e| ProviderError::Transport(crate::error::TransportError::Reqwest(e)))?;
-        let text = value
-            .pointer("/actions/0/openPopupAction/popup/multiPageMenuRenderer/header/activeAccountHeaderRenderer/accountName/runs/0/text")
-            .and_then(|v| v.as_str())
-            .map(str::to_owned);
+        // Сначала рекурсивный поиск (устойчив к смене структуры),
+        // затем классический путь как запасной вариант.
+        let text = find_account_name(&value).or_else(|| {
+            value
+                .pointer("/actions/0/openPopupAction/popup/multiPageMenuRenderer/header/activeAccountHeaderRenderer/accountName/runs/0/text")
+                .and_then(|v| v.as_str())
+                .map(str::to_owned)
+        });
         Ok(text)
     }
 }
@@ -204,6 +303,37 @@ impl MusicProvider for YoutubeMusicProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefers_3p_sapisid_and_finds_account_name_recursively() {
+        let mut h = HashMap::new();
+        h.insert(
+            "cookie".into(),
+            "SAPISID=one; __Secure-3PAPISID=three".into(),
+        );
+        assert_eq!(sapisid_from_cookie(&h).as_deref(), Some("three"));
+
+        let v = serde_json::json!({
+            "actions": [{"openPopupAction": {"popup": {"multiPageMenuRenderer": {
+                "sections": [],
+                "header": {"activeAccountHeaderRenderer": {
+                    "accountName": {"runs": [{"text": "Some User"}]}
+                }}
+            }}}}]
+        });
+        assert_eq!(find_account_name(&v).as_deref(), Some("Some User"));
+
+        let guest = serde_json::json!({"sections": [{"items": []}]});
+        assert_eq!(find_account_name(&guest), None);
+    }
+
+    #[test]
+    fn parses_visitor_data_and_date_stamp() {
+        let html = r#"ytcfg.set({"VISITOR_DATA":"CgtAbc123","OTHER":1});"#;
+        assert_eq!(parse_visitor_data(html).as_deref(), Some("CgtAbc123"));
+        // 1700000000 = 2023-11-14
+        assert_eq!(date_stamp_from_unix(1_700_000_000), "20231114");
+    }
 
     #[test]
     fn finds_cookie_value() {
