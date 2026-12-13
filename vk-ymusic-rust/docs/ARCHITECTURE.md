@@ -13,7 +13,7 @@
 | HTTP | `reqwest` + `rustls` (единый TLS на всех платформах, предсказуемый в CI и на Android) | Без зависимостей от системного OpenSSL |
 | Хранилище | `rusqlite` (bundled) в выделенном SQLite-акторе с единственным writer, WAL, `synchronous=FULL` | Транзакционность; нет сложности async-DB |
 | Секреты | OS Keyring / Keychain / Credential Manager / Android Keystore через `keyring` + `secrecy` | Cookie/токены никогда не попадают в SQLite, логи, IPC, слепки |
-| Rate limiting | Собственный **actor-планировщик**: token bucket (global + per-provider) + fair scheduling (DRR), in-flight semaphore | Нужна справедливость между VK и Яндексом, очереди, cooldown |
+| Rate limiting | Собственный **actor-планировщик**: token bucket (global + per-provider) + fair scheduling (DRR), in-flight semaphore | Нужна справедливость между VK и YouTubeом, очереди, cooldown |
 | Retry | Exponential backoff + **full jitter**, общий бюджет, `Retry-After`, кооперативная отмена | Не держим permit во время backoff; большой retry-after → отложенное задание |
 | Модель операций | **Желаемое состояние** (`SetLiked{desired}`), а не toggle; операции с idempotency-ключом | Повторное применение безвредно |
 | Журнал | Durable intent + at-least-once + **reconciliation** для Unknown | Exactly-once на удалённых сервисах недостижим без их протокола |
@@ -31,7 +31,7 @@
 ### 2.1. Процесс входа
 
 ```text
-Пользователь нажимает «Войти через VK / Яндекс»
+Пользователь нажимает «Войти через VK / YouTube»
         │
         ▼
 ┌───────────────────────┐   ┌───────────────────────────┐
@@ -57,7 +57,7 @@
 | Сервис | Ключевые cookie | Дополнительно |
 |---|---|---|
 | VK | `remixsid`, `remixlang`, `remixstlid` | Заголовки `User-Agent`, `Referer: https://vk.com/`; при капче — остановка и требование действия пользователя |
-| Яндекс Музыка | `Session_id`, `sessionid2`, `yandexuid` | `X-Yandex-Music-Client: web`; профиль — `https://music.yandex.ru/handlers/account.js` |
+| YouTube Music | `SAPISID`, `__Secure-3PAPISID`, `SID` (+ заголовки `authorization: SAPISIDHASH …`, `x-goog-authuser`, `x-goog-visitor-id`) | InnerTube `youtubei/v1/account/account_menu`; SAPISIDHASH пересчитывается из SAPISID на каждый запрос |
 
 ### 2.3. Безопасность
 
@@ -91,7 +91,7 @@
 │  ● Статус: авторизован                      │
 │  Даниил Калинин · 2 147 треков · 12 плейлистов │
 ├─────────────────────────────────────────────┤
-│  Яндекс Музыка                   [Войти / ⚙] │
+│  YouTube Music                   [Войти / ⚙] │
 │  ● Статус: требуется перелогин               │
 │  —                                            │
 └─────────────────────────────────────────────┘
@@ -129,7 +129,7 @@
 
 ### 3.3. Сценарии
 
-- **Первый запуск**: онбординг → вход VK (WebView) → вход Яндекс (WebView) → показ «что найдено» → sync.
+- **Первый запуск**: онбординг → вход VK (WebView) → вход YouTube (WebView) → показ «что найдено» → sync.
 - **Спорное совпадение**: в live-прогрессе модалка с топ-3 кандидатами (обложка, длительность, схожесть) → выбор/пропуск.
 - **Межустройственный перенос**: экспорт `.snap` (зашифрован) → импорт на втором устройстве через файл/QR.
 
@@ -165,7 +165,7 @@ CI: `.github/workflows/build-all.yml` (workflow_dispatch + теги v*). Под�
 
 ## 6. Маршрут развития
 
-1. Заполнить `VkProvider::fetch_snapshot` / `apply_ops` и `YandexMusicProvider` (документированные интерфейсы сервисов).
+1. Заполнить `VkProvider::fetch_snapshot` / `apply_ops` и `YoutubeMusicProvider` (документированные интерфейсы сервисов).
 2. Подключить `AuthorizationBroker` (WebView-авторизация Tauri + импорт cookie).
 3. UI-фронтенд (Vite + лёгкий веб-слой), команды Tauri.
 4. Журнал операций + reconciliation по `Unknown`.

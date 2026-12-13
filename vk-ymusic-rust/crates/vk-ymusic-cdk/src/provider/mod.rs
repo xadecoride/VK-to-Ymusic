@@ -2,7 +2,7 @@
 
 pub mod capabilities;
 pub mod vk;
-pub mod ymusic;
+pub mod youtube;
 
 pub use capabilities::{ProviderCapabilities, ProviderId};
 pub use crate::domain::account::AuthState;
@@ -16,6 +16,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::domain::account::AccountKey;
 use crate::snapshot::FetchedSnapshot;
+
+/// Версия VK API (как в Python-версии).
+pub const VK_API_VERSION: &str = "5.131";
 
 /// Один кандидат на совпадение из поиска.
 #[derive(Debug, Clone, Serialize, Deserialize)]

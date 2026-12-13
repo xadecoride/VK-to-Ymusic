@@ -18,8 +18,8 @@ use crate::transport::retry::RetryPolicy;
 /// Направление синхронизации.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncDirection {
-    VkToYmusic,
-    YmusicToVk,
+    VkToYoutube,
+    YoutubeToVk,
     TwoWay,
 }
 
@@ -86,7 +86,7 @@ impl SyncEngine {
         cancel: CancellationToken,
     ) -> Result<(FetchedSnapshot, FetchedSnapshot), SyncError> {
         let vk = self.provider(ProviderId::Vk)?;
-        let ym = self.provider(ProviderId::Ymusic)?;
+        let ym = self.provider(ProviderId::YoutubeMusic)?;
 
         tokio::select! {
             _ = cancel.cancelled() => Err(SyncError::Cancelled),

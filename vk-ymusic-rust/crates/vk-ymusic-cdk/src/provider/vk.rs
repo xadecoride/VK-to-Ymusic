@@ -1,9 +1,11 @@
-//! Адаптер VK (заглушка: транспорта/сессий).
+//! Адаптер VK.
 //!
-//! Реальный транспорт: HTTP-эмуляция веб-клиента vk.com с cookie
-//! session (remixsid, remixlang, remixstlid и др.) + официальный метод
-//! audio.get / likes.getList / audio.getPlaylists для чтения, и
-//! audio.add / audio.delete / audio.moveToPlaylist для записи.
+//! Авторизация — как в рабочем Python-скрипте: `access_token` из cURL
+//! запроса `eventHub.getToken` (web-клиент vk.com) или cookie сессии.
+//! Проверка — `users.get`; чтение — `audio.get` / `likes.getList` /
+//! `audio.getPlaylists`, запись — `audio.add/delete/moveToPlaylist`.
+
+use std::time::Duration;
 
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
@@ -18,10 +20,11 @@ use crate::snapshot::FetchedSnapshot;
 pub struct VkProvider {
     account: AccountKey,
     capabilities: ProviderCapabilities,
+    token: Option<String>,
 }
 
 impl VkProvider {
-    pub fn new(account: AccountKey) -> Self {
+    pub fn new(account: AccountKey, token: Option<String>) -> Self {
         let mut capabilities = ProviderCapabilities::default();
         capabilities.read_likes = true;
         capabilities.write_likes = true;
@@ -35,7 +38,50 @@ impl VkProvider {
         Self {
             account,
             capabilities,
+            token,
         }
+    }
+
+    /// Имя профиля из `users.get` (None = токена нет).
+    pub async fn profile_name(&self) -> Result<Option<String>, ProviderError> {
+        let token = match &self.token {
+            Some(t) if !t.is_empty() => t.clone(),
+            _ => return Ok(None),
+        };
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(20))
+            .build()
+            .map_err(|e| ProviderError::Transport(crate::error::TransportError::Reqwest(e)))?;
+        let resp = client
+            .get("https://api.vk.com/method/users.get")
+            .query(&[("access_token", token.as_str()), ("v", crate::provider::VK_API_VERSION)])
+            .send()
+            .await
+            .map_err(|e| ProviderError::Transport(crate::error::TransportError::Reqwest(e)))?;
+        if !resp.status().is_success() {
+            return Err(ProviderError::Unavailable);
+        }
+        let value: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| ProviderError::Transport(crate::error::TransportError::Reqwest(e)))?;
+        if let Some(code) = value.pointer("/error/error_code").and_then(|v| v.as_i64()) {
+            return Err(if code == 5 {
+                ProviderError::AuthorizationRequired
+            } else {
+                ProviderError::Unavailable
+            });
+        }
+        let first = value
+            .pointer("/response/0/first_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        let last = value
+            .pointer("/response/0/last_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        let name = format!("{} {}", first.trim(), last.trim()).trim().to_owned();
+        Ok(Some(name))
     }
 }
 
@@ -53,22 +99,38 @@ impl MusicProvider for VkProvider {
         &self.capabilities
     }
 
-    async fn validate_session(&self, _cancel: CancellationToken) -> Result<AuthState, ProviderError> {
-        // TODO: GET https://vk.com/al_audio.php?act=init_audio
-        Ok(AuthState::Authorized)
+    async fn validate_session(
+        &self,
+        _cancel: CancellationToken,
+    ) -> Result<AuthState, ProviderError> {
+        match self.profile_name().await? {
+            Some(_) => Ok(AuthState::Authorized),
+            None => Ok(AuthState::AuthorizationRequired),
+        }
     }
 
-    async fn fetch_snapshot(&self, _cancel: CancellationToken) -> Result<FetchedSnapshot, ProviderError> {
-        // TODO: пагинированный audio.get + likes.getList(type=audio)
-        //       + audio.getPlaylists/audio.getPlaylistById
+    async fn fetch_snapshot(
+        &self,
+        _cancel: CancellationToken,
+    ) -> Result<FetchedSnapshot, ProviderError> {
+        // TODO: audio.get (добавленные) + likes.getList(type=audio)
+        // + audio.getPlaylists/audio.getPlaylistById, как --vk-full в Python.
         unimplemented!("VkProvider::fetch_snapshot")
     }
 
-    async fn apply_ops(&self, _batch: &OperationBatch, _cancel: CancellationToken) -> Result<BatchOutcome, ProviderError> {
+    async fn apply_ops(
+        &self,
+        _batch: &OperationBatch,
+        _cancel: CancellationToken,
+    ) -> Result<BatchOutcome, ProviderError> {
         unimplemented!("VkProvider::apply_ops")
     }
 
-    async fn search_tracks(&self, _query: &TrackQuery, _cancel: CancellationToken) -> Result<Vec<super::TrackCandidate>, ProviderError> {
+    async fn search_tracks(
+        &self,
+        _query: &TrackQuery,
+        _cancel: CancellationToken,
+    ) -> Result<Vec<super::TrackCandidate>, ProviderError> {
         unimplemented!("VkProvider::search_tracks")
     }
 }

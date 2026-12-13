@@ -5,14 +5,14 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum ProviderId {
     Vk,
-    Ymusic,
+    YoutubeMusic,
 }
 
 impl ProviderId {
     pub fn as_str(self) -> &'static str {
         match self {
             ProviderId::Vk => "vk",
-            ProviderId::Ymusic => "ymusic",
+            ProviderId::YoutubeMusic => "youtube",
         }
     }
 }

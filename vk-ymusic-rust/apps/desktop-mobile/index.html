@@ -3,45 +3,61 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>VK-Ymusic Sync</title>
+    <title>VK → YouTube Music</title>
   </head>
   <body>
     <main id="app">
       <header>
-        <h1>VK-Ymusic Sync</h1>
-        <p class="hint">Синхронизация медиатеки ВКонтакте и Яндекс Музыки</p>
+        <h1>VK → YouTube Music</h1>
+        <p class="hint">Синхронизация медиатеки ВКонтакте и YouTube Music. Вход — только через cURL, как в Python-версии проекта.</p>
       </header>
 
       <section class="cards">
         <article class="card">
-          <h2>ВКонтакте</h2>
-          <p class="status" id="vk-status">Статус: не авторизован</p>
-          <button id="vk-login">Войти через VK</button>
+          <h2>YouTube Music</h2>
+          <p class="status" id="yt-status">Статус: проверяю сохранённую сессию…</p>
+          <ol class="steps">
+            <li>Войдите в аккаунт на <b>music.youtube.com</b>.</li>
+            <li><b>F12</b> → вкладка <b>Network</b> → фильтр <b>XHR</b> → <b>F5</b>.</li>
+            <li>Правый клик по запросу <b>browse</b>/<b>search</b> → <b>Copy → Copy as cURL</b>.</li>
+            <li>Вставьте cURL ниже и нажмите «Войти».</li>
+          </ol>
+          <textarea id="yt-curl" rows="4" placeholder="curl 'https://music.youtube.com/youtubei/v1/browse…' -H 'Authorization: SAPISIDHASH …' …"></textarea>
+          <button id="yt-login">Войти в YouTube Music</button>
+          <button id="yt-open" class="secondary">Открыть окно входа</button>
         </article>
 
         <article class="card">
-          <h2>Яндекс Музыка</h2>
-          <p class="status" id="ym-status">Статус: не авторизован</p>
-          <button id="ym-login">Войти через Яндекс</button>
+          <h2>ВКонтакте</h2>
+          <p class="status" id="vk-status">Статус: проверяю сохранённую сессию…</p>
+          <ol class="steps">
+            <li>Войдите в аккаунт на <b>vk.com</b>.</li>
+            <li><b>F12</b> → вкладка <b>Network</b> → фильтр <b>XHR</b> → <b>F5</b>.</li>
+            <li>Правый клик по запросу <b>web.api.vk.ru/method/eventHub.getToken</b> → <b>Copy → Copy as cURL</b> (внутри есть <code>access_token=vk1.a…</code>).</li>
+            <li>Вставьте cURL ниже и нажмите «Войти».</li>
+          </ol>
+          <textarea id="vk-curl" rows="4" placeholder="curl 'https://web.api.vk.ru/method/eventHub.getToken…' --data-raw 'access_token=vk1.a.…'"></textarea>
+          <button id="vk-login">Войти во ВКонтакте</button>
+          <button id="vk-open" class="secondary">Открыть окно входа</button>
         </article>
       </section>
 
       <section class="sync">
         <h2>Синхронизация</h2>
         <label>
-          <input type="radio" name="direction" value="vk-to-ym" checked />
-          VK → Ymusic
+          <input type="radio" name="direction" value="vk-to-youtube" checked />
+          VK → YouTube Music
         </label>
         <label>
-          <input type="radio" name="direction" value="ym-to-vk" />
-          Ymusic → VK
+          <input type="radio" name="direction" value="youtube-to-vk" />
+          YouTube Music → VK
         </label>
         <label>
           <input type="radio" name="direction" value="two-way" />
           Двусторонняя (по слепку)
         </label>
         <button id="sync-start" disabled>Запустить синхронизацию</button>
-        <p class="note">Интерфейс-каркас: команды к CDK подключаются по мере реализации адаптеров провайдеров.</p>
+        <p class="note" id="sync-status">Сначала войдите в оба аккаунта — кнопка активируется после успешной проверки сессий.</p>
       </section>
     </main>
     <script type="module" src="/src/main.ts"></script>
