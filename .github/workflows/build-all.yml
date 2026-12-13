@@ -61,7 +61,7 @@ jobs:
 
   # ---------- macOS: universal .dmg (aarch64 + x86_64) ----------
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
