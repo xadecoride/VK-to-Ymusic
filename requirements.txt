@@ -1,0 +1,7 @@
+# Зависимости для migrate_vk_to_ymusic.py (Python 3.10+)
+# Установка: pip install -r requirements.txt
+
+ytmusicapi>=1.7.0   # клиент YouTube Music (авторизация через заголовки браузера, поиск, лайки)
+vk-api>=11.9.0      # клиент VK API (выгрузка аудиозаписей)
+tqdm>=4.66.0        # прогресс-бар
+requests>=2.31.0    # HTTP-клиент (используется ytmusicapi / vk-api)

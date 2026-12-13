@@ -1,0 +1,41 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/vk-ymusic-cdk",
+    "apps/desktop-mobile/src-tauri",
+    "xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.85"
+
+[workspace.dependencies]
+tokio = { version = "1.44", features = ["rt-multi-thread", "macros", "time", "sync", "signal", "fs"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+async-trait = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "http2", "cookies"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+anyhow = "1.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+blake3 = "1"
+rand = "0.9"
+secrecy = { version = "0.10", features = ["serde"] }
+keyring = "3"
+time = { version = "0.3", features = ["serde"] }
+governor = "0.8"
+strsim = "0.11"
+url = "2"
+zeroize = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "symbols"

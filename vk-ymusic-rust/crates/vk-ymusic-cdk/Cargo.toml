@@ -1,0 +1,37 @@
+[package]
+name = "vk-ymusic-cdk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Serverless client development kit for VK Music <-> Yandex Music sync"
+
+[lib]
+name = "vk_ymusic_cdk"
+path = "src/lib.rs"
+
+[dependencies]
+tokio.workspace = true
+tokio-util.workspace = true
+async-trait.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+rusqlite.workspace = true
+uuid.workspace = true
+blake3.workspace = true
+rand.workspace = true
+secrecy.workspace = true
+keyring.workspace = true
+time.workspace = true
+strsim.workspace = true
+url.workspace = true
+zeroize.workspace = true
+
+[features]
+default = ["vk", "ymusic", "storage-sqlite"]
+vk = []
+ymusic = []
+storage-sqlite = []

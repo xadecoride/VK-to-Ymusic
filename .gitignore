@@ -1,0 +1,29 @@
+# Сессии и секреты — никогда не коммитить
+browser.json
+oauth.json
+*token*.json
+migrated_ids.json
+failed_tracks.txt
+not_found_tracks.txt
+tracks.txt
+*-curl.txt
+curl.txt
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Rust
+**/target/
+vk-ymusic-rust/target/
+
+# Агентская инфраструктура (локальная, не проект)
+.agents/
+skills-lock.json
+
+# ОС и редакторы
+.DS_Store
+.idea/
+.vscode/
