@@ -9,7 +9,7 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::json;
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use vk_ymusic_cdk::config::EngineConfig;
 use vk_ymusic_cdk::domain::account::AccountKey;
 use vk_ymusic_cdk::engine::SyncEngine;
@@ -246,14 +246,81 @@ async fn open_login_window(app: AppHandle, provider: String) -> Result<serde_jso
     }))
 }
 
-/// Синхронизация: входная точка. Чтение/применение - через CDK-адаптеры.
+/// Синхронизация VK -> YouTube Music: читает обе медиатеки через CDK,
+/// ищет треки, ставит лайки, шлёт события прогресса в UI.
 #[tauri::command]
-async fn start_sync(state: State<'_, AppState>, direction: String) -> Result<serde_json::Value, String> {
-    let _ = &state.engine;
+async fn start_sync(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    direction: String,
+) -> Result<serde_json::Value, String> {
+    if direction != "vk-to-youtube" {
+        return Ok(json!({
+            "started": false,
+            "direction": direction,
+            "message": "Сейчас реализовано направление VK в YouTube Music. Обратное и двустороннее - следующими шагами."
+        }));
+    }
+
+    // Сессии из сохранённых cookie.
+    let yt_path = youtube_file(&app)?;
+    let yt_raw = std::fs::read_to_string(&yt_path)
+        .map_err(|_| "Сначала войдите в YouTube Music на карточке выше.".to_owned())?;
+    let yt_value: serde_json::Value = serde_json::from_str(&yt_raw).unwrap_or_default();
+    let mut yt_headers: HashMap<String, String> = HashMap::new();
+    yt_headers.insert(
+        "cookie".into(),
+        yt_value.get("cookie").and_then(|v| v.as_str()).unwrap_or_default().to_owned(),
+    );
+    yt_headers.insert(
+        "user-agent".into(),
+        yt_value.get("user_agent").and_then(|v| v.as_str()).unwrap_or(BROWSER_UA).to_owned(),
+    );
+
+    let vk_path = vk_file(&app)?;
+    let vk_raw = std::fs::read_to_string(&vk_path)
+        .map_err(|_| "Сначала войдите во ВКонтакте на карточке выше.".to_owned())?;
+    let vk_value: serde_json::Value = serde_json::from_str(&vk_raw).unwrap_or_default();
+    let vk_cookie = vk_value.get("cookie").and_then(|v| v.as_str()).unwrap_or_default().to_owned();
+
+    let vk_provider = std::sync::Arc::new(VkProvider::new(dummy_account(ProviderId::Vk), vk_cookie));
+    let yt_provider = std::sync::Arc::new(YoutubeMusicProvider::new(
+        dummy_account(ProviderId::YoutubeMusic),
+        yt_headers,
+    ));
+    let providers: Vec<std::sync::Arc<dyn vk_ymusic_cdk::provider::MusicProvider>> = vec![
+        vk_provider as std::sync::Arc<dyn vk_ymusic_cdk::provider::MusicProvider>,
+        yt_provider as std::sync::Arc<dyn vk_ymusic_cdk::provider::MusicProvider>,
+    ];
+    let engine = SyncEngine::new(
+        providers,
+        state.engine.store_arc(),
+        FuzzyMatcher::default(),
+        EngineConfig::default(),
+    );
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+    let app_forward = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while let Some(progress) = rx.recv().await {
+            let _ = app_forward.emit("sync-progress", &progress);
+        }
+    });
+
+    let report = engine
+        .migrate_vk_to_youtube(tx, tokio_util::sync::CancellationToken::new())
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let message = format!(
+        "Готово: лайкнуто {}, уже было {}, не найдено {}, спорных {}, ошибок {}",
+        report.liked, report.already_liked, report.not_found, report.ambiguous, report.errors
+    );
     Ok(json!({
-        "started": false,
+        "started": true,
         "direction": direction,
-        "message": "Вход выполнен и сессии проверены. Чтение медиатеки и применение заменяются на CDK-адаптеры (fetch_snapshot/apply_ops) - подключаются следующим шагом."
+        "report": report,
+        "message": message
     }))
 }
 

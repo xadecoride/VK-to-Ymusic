@@ -4073,6 +4073,7 @@ dependencies = [
  "tauri-plugin-shell",
  "tauri-plugin-store",
  "tokio",
+ "tokio-util",
  "url",
  "uuid",
  "vk-ymusic-cdk",

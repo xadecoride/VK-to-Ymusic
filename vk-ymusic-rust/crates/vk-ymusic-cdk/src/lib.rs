@@ -18,7 +18,7 @@ pub mod snapshot;
 pub mod storage;
 pub mod transport;
 
-pub use engine::{SyncEngine, SyncPlan, SyncReport, SyncRequest};
+pub use engine::{MigrationReport, SyncEngine, SyncPlan, SyncProgress, SyncReport, SyncRequest};
 pub use error::{ProviderError, SyncError, TransportError};
 
 /// Версия схемы данных (слепков, журнала, ключей).

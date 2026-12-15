@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::domain::playlist::Playlist;
-use crate::domain::track::TrackKey;
+use crate::domain::track::{Track, TrackKey};
 use crate::provider::ProviderId;
 
 /// Содержимое слепка (32 байта BLAKE3/Hash).
@@ -17,6 +17,10 @@ pub struct AccountSnapshot {
     pub account_local_id: uuid::Uuid,
     pub created_at: time::OffsetDateTime,
     pub schema_version: u32,
+
+    /// Метаданные всех известных треков (для матчинга без повторных запросов).
+    #[serde(default)]
+    pub tracks: Vec<Track>,
 
     /// Лайкнутые треки (множество).
     pub liked: Vec<TrackKey>,
@@ -43,6 +47,8 @@ pub struct LinkageEntry {
 #[derive(Debug, Clone)]
 pub struct FetchedSnapshot {
     pub provider: ProviderId,
+    /// Метаданные всех полученных треков.
+    pub tracks: Vec<Track>,
     pub liked: Vec<TrackKey>,
     pub playlists: Vec<Playlist>,
     pub provider_revision: Option<String>,

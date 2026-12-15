@@ -27,4 +27,4 @@ npx tauri android build --apk                       # Android
 
 Полный CI для 6 форматов: `.github/workflows/build-all.yml`.
 
-> ⚠️ Адаптеры провайдеров (`vk.rs`, `youtube.rs`) - каркас с `unimplemented!` в точках сетевого доступа; реализация закрывается под документированные интерфейсы сервисов.
+> Миграция VK в YouTube Music реализована в CDK: вход по cookie из WebView, чтение VK, поиск на YouTube, матчинг, лайки, прогресс в UI.

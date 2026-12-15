@@ -36,6 +36,10 @@ button {
 
 button.secondary { background: transparent; border: 1px solid var(--dim); color: var(--text); }
 
+.progress { height: 10px; background: #0b0c10; border-radius: 6px; margin: 16px 0 8px; overflow: hidden; }
+#sync-bar { height: 100%; width: 0%; background: var(--vk); transition: width 0.2s ease; }
+#sync-log { white-space: pre-line; font-family: ui-monospace, monospace; font-size: 12px; }
+
 .steps { color: var(--dim); font-size: 13px; line-height: 1.5; padding-left: 18px; }
 .steps b { color: var(--text); }
 .status.ok { color: #33be6d; }
