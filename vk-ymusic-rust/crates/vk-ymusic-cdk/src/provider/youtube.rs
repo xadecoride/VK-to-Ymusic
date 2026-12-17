@@ -481,8 +481,18 @@ impl YoutubeMusicProvider {
         if !resp.status().is_success() {
             return Err(ProviderError::Unavailable);
         }
-        resp.json().await.map_err(|e| {
+        // like/like может отвечать пустым телом: это успех, а не ошибка JSON.
+        let text = resp.text().await.map_err(|e| {
             ProviderError::Transport(crate::error::TransportError::Reqwest(e))
+        })?;
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return Ok(serde_json::json!({}));
+        }
+        serde_json::from_str(trimmed).map_err(|e| {
+            ProviderError::Transport(crate::error::TransportError::InvalidBody(
+                e.to_string(),
+            ))
         })
     }
 

@@ -332,20 +332,41 @@ impl VkProvider {
         extra: &[(&str, String)],
         page_size: u32,
     ) -> Result<Vec<serde_json::Value>, ProviderError> {
-        let mut all = Vec::new();
+        // VK иногда отдаёт страницу короче запрошенной (99 вместо 100),
+        // поэтому идём по общему счётчику count из ответа, а не по длине
+        // страницы. Защита от зацикливания: страница без новых элементов.
+        let mut all: Vec<serde_json::Value> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
         let mut offset = 0u32;
         loop {
             let mut form: Vec<(&str, String)> = extra.to_vec();
             form.push(("count", page_size.to_string()));
             form.push(("offset", offset.to_string()));
             let value = self.call_method(method, &form).await?;
+            let total = value
+                .pointer("/response/count")
+                .and_then(|v| v.as_u64());
             let items = items_array(&value);
-            let batch_len = items.len();
-            all.extend(items);
-            if (batch_len as u32) < page_size {
+            if items.is_empty() {
                 break;
             }
+            let mut added = 0usize;
+            for item in items {
+                let key = serde_json::to_string(&item).unwrap_or_default();
+                if seen.insert(key) {
+                    all.push(item);
+                    added += 1;
+                }
+            }
             offset += page_size;
+            if added == 0 {
+                break;
+            }
+            if let Some(total) = total {
+                if (offset as u64) >= total {
+                    break;
+                }
+            }
             if all.len() >= 100_000 {
                 break;
             }
@@ -408,8 +429,8 @@ impl MusicProvider for VkProvider {
             }
         }
 
-        // 1) Добавленные аудиозаписи.
-        match self.paginate_items("audio.get", &[], 100).await {
+        // 1) Добавленные аудиозаписи (страницами по 1000).
+        match self.paginate_items("audio.get", &[], 1000).await {
             Ok(items) => {
                 for item in &items {
                     if cancel.is_cancelled() {
@@ -483,9 +504,16 @@ impl MusicProvider for VkProvider {
             Err(e) => tracing::warn!(error = %e, "VK likes.getList failed, continuing"),
         }
 
-        // 3) Плейлисты.
+        // 3) Плейлисты (owner_id обязателен).
         let mut playlists: Vec<Playlist> = Vec::new();
-        match self.paginate_items("audio.getPlaylists", &[], 50).await {
+        if self.current_user_id().is_none() {
+            let _ = self.profile_name().await;
+        }
+        let playlist_extra: Vec<(&str, String)> = match self.current_user_id() {
+            Some(uid) => vec![("owner_id", uid)],
+            None => vec![],
+        };
+        match self.paginate_items("audio.getPlaylists", &playlist_extra, 50).await {
             Ok(items) => {
                 for pl in &items {
                     let pl_id = pl
@@ -525,8 +553,18 @@ impl MusicProvider for VkProvider {
                                 break;
                             }
                         };
+                        let total_pl = value
+                            .pointer("/response/count")
+                            .and_then(|v| v.as_u64())
+                            .or_else(|| {
+                                pl.get("count")
+                                    .and_then(|v| v.as_u64())
+                            });
                         let audios = find_array(&value, "audios").unwrap_or_default();
-                        let batch_len = audios.len();
+                        if audios.is_empty() {
+                            break;
+                        }
+                        let before = entries.len();
                         for (idx, item) in audios.iter().enumerate() {
                             if let Some(track) = track_from_vk_item(item) {
                                 let occurrence_id = format!(
@@ -543,10 +581,16 @@ impl MusicProvider for VkProvider {
                                 });
                             }
                         }
-                        if batch_len < 100 {
+                        offset += 100;
+                        // Страница не дала новых позиций: дальше крутить смысла нет.
+                        if entries.len() == before {
                             break;
                         }
-                        offset += 100;
+                        if let Some(total_pl) = total_pl {
+                            if (offset as u64) >= total_pl {
+                                break;
+                            }
+                        }
                     }
                     playlists.push(Playlist {
                         key: PlaylistKey {

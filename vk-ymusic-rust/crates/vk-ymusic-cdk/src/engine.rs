@@ -239,6 +239,16 @@ impl SyncEngine {
         progress: tokio::sync::mpsc::Sender<SyncProgress>,
         cancel: CancellationToken,
     ) -> Result<MigrationReport, SyncError> {
+        self.migrate_vk_to_youtube_limited(progress, cancel, None).await
+    }
+
+    /// Та же миграция с ограничением числа обрабатываемых треков (для тестов и отладки).
+    pub async fn migrate_vk_to_youtube_limited(
+        &self,
+        progress: tokio::sync::mpsc::Sender<SyncProgress>,
+        cancel: CancellationToken,
+        limit: Option<usize>,
+    ) -> Result<MigrationReport, SyncError> {
         let vk = self.provider(ProviderId::Vk)?;
         let yt = self.provider(ProviderId::YoutubeMusic)?;
 
@@ -264,7 +274,10 @@ impl SyncEngine {
 
         emit("Читаю медиатеку VK...", 0, 0, String::new(), &report);
         let vk_snap = vk.fetch_snapshot(cancel.clone()).await.map_err(SyncError::from)?;
-        report.total = vk_snap.tracks.len() as u64;
+        report.total = match limit {
+            Some(n) => (vk_snap.tracks.len().min(n)) as u64,
+            None => vk_snap.tracks.len() as u64,
+        };
 
         emit(
             "Читаю понравившиеся на YouTube...",
@@ -285,7 +298,7 @@ impl SyncEngine {
         let mut pending: Vec<PlannedOperation> = Vec::new();
         let mut pending_display: Vec<String> = Vec::new();
 
-        for (idx, track) in vk_snap.tracks.iter().enumerate() {
+        for (idx, track) in vk_snap.tracks.iter().take(limit.unwrap_or(usize::MAX)).enumerate() {
             cancel.check()?;
 
             let artist_names: Vec<String> =

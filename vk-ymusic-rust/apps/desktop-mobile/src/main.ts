@@ -40,6 +40,7 @@ const syncBar = document.querySelector<HTMLElement>("#sync-bar");
 const syncLog = document.querySelector<HTMLElement>("#sync-log");
 
 void listen<SyncProgressEvent>("sync-progress", (event) => {
+  // Прогресс приходит событиями; ошибки подписки не должны ломать UI.
   const p = event.payload;
   const pct = p.total > 0 ? Math.round((p.completed / p.total) * 100) : 0;
   if (syncBar) syncBar.style.width = `${pct}%`;
@@ -49,6 +50,8 @@ void listen<SyncProgressEvent>("sync-progress", (event) => {
       (p.current ? ` - ${p.current}` : "") +
       ` | лайкнуто ${p.liked}, уже было ${p.already_liked}, не найдено ${p.not_found}, спорных ${p.ambiguous}, ошибок ${p.errors}`;
   }
+}).catch((e) => {
+  if (syncStatus) syncStatus.textContent = `Не удалось подписаться на события прогресса: ${String(e)}`;
 });
 
 let ytLoggedIn = false;
