@@ -249,6 +249,9 @@ impl SyncEngine {
         batch: &OperationBatch,
         cancel: CancellationToken,
     ) -> Result<BatchOutcome, SyncError> {
+        // Лайки идемпотентны, поэтому повторяем всю пачку при сетевых сбоях
+        // и лимитах: иначе временный обрыв превращается в потерянный лайк.
+        let max_attempts = self.retry.max_attempts.clamp(1, 5);
         let mut attempt = 0u32;
         loop {
             cancel.check()?;
@@ -256,7 +259,7 @@ impl SyncEngine {
                 Ok(oc) => return Ok(oc),
                 Err(ProviderError::RateLimited { retry_after }) => {
                     attempt += 1;
-                    if attempt >= self.retry.max_attempts {
+                    if attempt >= max_attempts {
                         return Err(SyncError::Provider(ProviderError::RateLimited {
                             retry_after,
                         }));
@@ -268,11 +271,20 @@ impl SyncEngine {
                         _ = tokio::time::sleep(delay) => {}
                     }
                 }
-                Err(ProviderError::Timeout) if attempt < self.retry.max_attempts => {
+                Err(ProviderError::Timeout)
+                | Err(ProviderError::Unavailable)
+                | Err(ProviderError::Transport(_)) => {
                     attempt += 1;
+                    if attempt >= max_attempts {
+                        return Err(SyncError::Provider(ProviderError::Unavailable));
+                    }
+                    let delay = self
+                        .retry
+                        .backoff_with_jitter(attempt)
+                        .min(Duration::from_secs(4));
                     tokio::select! {
                         _ = cancel.cancelled() => return Err(SyncError::Cancelled),
-                        _ = tokio::time::sleep(Duration::from_millis(700 * attempt as u64)) => {}
+                        _ = tokio::time::sleep(delay) => {}
                     }
                 }
                 Err(e) => return Err(SyncError::Provider(e)),

@@ -499,7 +499,7 @@ impl YoutubeMusicProvider {
         capabilities.idempotency_keys = false;
         capabilities.supports_search = true;
         let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(25))
+            .timeout(Duration::from_secs(15))
             .pool_idle_timeout(Duration::from_secs(90))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
@@ -615,7 +615,11 @@ impl YoutubeMusicProvider {
         }
 
         let resp = req.json(&body).send().await.map_err(|e| {
-            ProviderError::Transport(crate::error::TransportError::Reqwest(e))
+            if e.is_timeout() {
+                ProviderError::Timeout
+            } else {
+                ProviderError::Transport(crate::error::TransportError::Reqwest(e))
+            }
         })?;
 
         if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
@@ -637,7 +641,11 @@ impl YoutubeMusicProvider {
         }
         // like/like может отвечать пустым телом: это успех, а не ошибка JSON.
         let text = resp.text().await.map_err(|e| {
-            ProviderError::Transport(crate::error::TransportError::Reqwest(e))
+            if e.is_timeout() {
+                ProviderError::Timeout
+            } else {
+                ProviderError::Transport(crate::error::TransportError::Reqwest(e))
+            }
         })?;
         let trimmed = text.trim();
         if trimmed.is_empty() {
@@ -763,11 +771,12 @@ impl MusicProvider for YoutubeMusicProvider {
                         Err(ProviderError::AuthorizationRequired) => {
                             return Err(ProviderError::AuthorizationRequired)
                         }
-                        Err(ProviderError::RateLimited { .. }) => {
-                            return Err(ProviderError::RateLimited {
-                                retry_after: None,
-                            })
-                        }
+                        // Сетевые сбои и лимиты: операцию можно безопасно
+                        // повторить целиком (лайк идемпотентен).
+                        Err(e @ ProviderError::RateLimited { .. })
+                        | Err(e @ ProviderError::Timeout)
+                        | Err(e @ ProviderError::Unavailable)
+                        | Err(e @ ProviderError::Transport(_)) => return Err(e),
                         Err(_) => {
                             OperationStatus::Rejected(ProviderRejection::UnknownOutcome)
                         }
