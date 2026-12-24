@@ -313,8 +313,13 @@ async fn start_sync(
         .map_err(|e| e.to_string())?;
 
     let message = format!(
-        "Готово: лайкнуто {}, уже было {}, не найдено {}, спорных {}, ошибок {}",
-        report.liked, report.already_liked, report.not_found, report.ambiguous, report.errors
+        "Готово: лайкнуто {}, вариантов {}, уже было {}, не найдено {}, спорных {}, ошибок {}",
+        report.liked,
+        report.variant_matched,
+        report.already_liked,
+        report.not_found,
+        report.ambiguous,
+        report.errors
     );
     Ok(json!({
         "started": true,

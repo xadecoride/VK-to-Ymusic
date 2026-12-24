@@ -3,61 +3,147 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>VK - YouTube Music</title>
+    <title>Перенос медиатеки: VK в YouTube Music</title>
   </head>
   <body>
-    <main id="app">
-      <header>
-        <h1>VK - YouTube Music</h1>
-        <p class="hint">Синхронизация медиатеки ВКонтакте и YouTube Music. Вход - окно внутри приложения: логинитесь как обычно, приложение само заберёт cookie сессии.</p>
+    <div class="page">
+      <header class="masthead">
+        <div class="brand-row">
+          <svg class="brand-mark" viewBox="0 0 64 40" role="img" aria-label="Два пересекающихся круга">
+            <circle cx="22" cy="20" r="15" fill="none" stroke="#2f6bff" stroke-width="4" />
+            <circle cx="42" cy="20" r="15" fill="none" stroke="#e5364a" stroke-width="4" />
+          </svg>
+          <span class="brand-name">Переезд медиатеки</span>
+        </div>
+        <h1>Лайки из ВКонтакте<br />переезжают в YouTube Music</h1>
+        <p class="lede">
+          Приложение находит каждый трек, ставит лайк и показывает, что именно совпало.
+          Если обычного релиза нет, оно ищет slowed, reverb, sped up и nightcore.
+        </p>
       </header>
 
-      <section class="cards">
-        <article class="card">
-          <h2>YouTube Music</h2>
-          <p class="status" id="yt-status">Статус: проверяю сохранённую сессию...</p>
-          <ol class="steps">
-            <li>Нажмите «Войти» - откроется окно YouTube Music.</li>
-            <li>Войдите в свой Google-аккаунт прямо в этом окне.</li>
-            <li>Вернитесь сюда и нажмите «Я вошёл, забрать куки» (окно входа не закрывайте).</li>
-          </ol>
-          <button id="yt-open">Войти в YouTube Music</button>
-          <button id="yt-grab" class="secondary">Я вошёл, забрать куки</button>
+      <section class="access" aria-label="Вход в аккаунты">
+        <article class="ticket ticket-vk">
+          <span class="ticket-spine" aria-hidden="true"></span>
+          <div class="ticket-body">
+            <div class="ticket-head">
+              <h2>ВКонтакте</h2>
+              <span class="session-state" id="vk-status">Проверяю сессию</span>
+            </div>
+            <p class="ticket-note" id="vk-note">
+              Нажмите «Войти», авторизуйтесь в открывшемся окне и вернитесь сюда за cookie.
+            </p>
+            <div class="ticket-actions">
+              <button class="btn btn-solid btn-vk" id="vk-open" type="button">Войти</button>
+              <button class="btn btn-quiet" id="vk-grab" type="button" disabled>Забрать cookie</button>
+            </div>
+          </div>
         </article>
 
-        <article class="card">
-          <h2>ВКонтакте</h2>
-          <p class="status" id="vk-status">Статус: проверяю сохранённую сессию...</p>
-          <ol class="steps">
-            <li>Нажмите «Войти» - откроется окно ВКонтакте.</li>
-            <li>Войдите в свой аккаунт прямо в этом окне.</li>
-            <li>Вернитесь сюда и нажмите «Я вошёл, забрать куки» (окно входа не закрывайте). Токен из cookie приложение получит само и будет обновлять автоматически.</li>
-          </ol>
-          <button id="vk-open">Войти во ВКонтакте</button>
-          <button id="vk-grab" class="secondary">Я вошёл, забрать куки</button>
+        <article class="ticket ticket-yt">
+          <span class="ticket-spine" aria-hidden="true"></span>
+          <div class="ticket-body">
+            <div class="ticket-head">
+              <h2>YouTube Music</h2>
+              <span class="session-state" id="yt-status">Проверяю сессию</span>
+            </div>
+            <p class="ticket-note" id="yt-note">
+              Нажмите «Войти», авторизуйтесь в открывшемся окне и вернитесь сюда за cookie.
+            </p>
+            <div class="ticket-actions">
+              <button class="btn btn-solid btn-yt" id="yt-open" type="button">Войти</button>
+              <button class="btn btn-quiet" id="yt-grab" type="button" disabled>Забрать cookie</button>
+            </div>
+          </div>
         </article>
       </section>
 
-      <section class="sync">
-        <h2>Синхронизация</h2>
-        <label>
-          <input type="radio" name="direction" value="vk-to-youtube" checked />
-          VK - YouTube Music
-        </label>
-        <label>
-          <input type="radio" name="direction" value="youtube-to-vk" />
-          YouTube Music - VK
-        </label>
-        <label>
-          <input type="radio" name="direction" value="two-way" />
-          Двусторонняя (по слепку)
-        </label>
-        <button id="sync-start" disabled>Запустить синхронизацию</button>
-        <div class="progress"><div id="sync-bar"></div></div>
-        <p class="note" id="sync-status">Сначала войдите в оба аккаунта - кнопка активируется после успешной проверки сессий.</p>
-        <p class="note" id="sync-log"></p>
+      <section class="transfer" aria-labelledby="transfer-title">
+        <div class="transfer-head">
+          <div>
+            <h2 id="transfer-title">Перенос лайков</h2>
+            <p class="transfer-route">ВКонтакте <span class="route-line" aria-hidden="true"></span> YouTube Music</p>
+          </div>
+          <button class="btn btn-run" id="sync-start" type="button" disabled>Запустить перенос</button>
+        </div>
+
+        <div class="progress-wrap">
+          <div
+            class="progress-track"
+            id="progress-track"
+            role="progressbar"
+            aria-label="Ход переноса"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <div class="progress-fill" id="sync-bar"></div>
+          </div>
+          <div class="progress-meta">
+            <span class="progress-percent" id="progress-percent">0%</span>
+            <span class="progress-count" id="progress-count">0 из 0</span>
+          </div>
+        </div>
+
+        <p class="run-status" id="sync-status" role="status" aria-live="polite">
+          Войдите в оба аккаунта, чтобы запустить перенос.
+        </p>
+
+        <dl class="scoreboard" aria-label="Итоги по трекам">
+          <div class="score score-liked">
+            <dt>Лайкнуто</dt>
+            <dd id="stat-liked">0</dd>
+          </div>
+          <div class="score score-already">
+            <dt>Уже было</dt>
+            <dd id="stat-already">0</dd>
+          </div>
+          <div class="score score-variant">
+            <dt>Другой формат</dt>
+            <dd id="stat-variant">0</dd>
+          </div>
+          <div class="score score-notfound">
+            <dt>Не найдено</dt>
+            <dd id="stat-notfound">0</dd>
+          </div>
+          <div class="score score-ambiguous">
+            <dt>Спорные</dt>
+            <dd id="stat-ambiguous">0</dd>
+          </div>
+          <div class="score score-error">
+            <dt>Ошибки</dt>
+            <dd id="stat-errors">0</dd>
+          </div>
+        </dl>
       </section>
-    </main>
+
+      <section class="feed-panel" aria-labelledby="feed-title">
+        <div class="feed-head">
+          <div>
+            <h2 id="feed-title">Журнал треков</h2>
+            <p class="feed-hint">Нажмите на строку, чтобы увидеть запросы, совпадение и длительности.</p>
+          </div>
+          <div class="filters" id="filters" role="group" aria-label="Фильтр треков по статусу">
+            <button class="filter is-active" type="button" data-filter="all" aria-pressed="true">Все <span data-count="all">0</span></button>
+            <button class="filter" type="button" data-filter="liked" aria-pressed="false">Лайкнуто <span data-count="liked">0</span></button>
+            <button class="filter" type="button" data-filter="already" aria-pressed="false">Уже было <span data-count="already">0</span></button>
+            <button class="filter" type="button" data-filter="variant" aria-pressed="false">Другой формат <span data-count="variant">0</span></button>
+            <button class="filter" type="button" data-filter="not_found" aria-pressed="false">Не найдено <span data-count="not_found">0</span></button>
+            <button class="filter" type="button" data-filter="ambiguous" aria-pressed="false">Спорные <span data-count="ambiguous">0</span></button>
+            <button class="filter" type="button" data-filter="error" aria-pressed="false">Ошибки <span data-count="error">0</span></button>
+          </div>
+        </div>
+
+        <div class="feed-empty" id="feed-empty">
+          Журнал появится здесь, как только начнётся перенос. Каждый трек получит свою строку.
+        </div>
+        <div class="feed" id="feed"></div>
+      </section>
+
+      <footer class="colophon">
+        <p>Сессии хранятся только на этом компьютере. Повторный запуск продолжает с уже найденных связей.</p>
+      </footer>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -1,4 +1,6 @@
-# Сессии и секреты — никогда не коммитить
+# Сессии и секреты: никогда не коммитить
+youtube_session.json
+vk_session.json
 browser.json
 oauth.json
 *token*.json

@@ -170,6 +170,7 @@ pub struct VkProvider {
     cookie_header: String,
     cached_token: Mutex<Option<String>>,
     user_id: Mutex<Option<String>>,
+    client: reqwest::Client,
 }
 
 impl VkProvider {
@@ -186,20 +187,19 @@ impl VkProvider {
         capabilities.reorder_tracks = true;
         capabilities.idempotency_keys = false;
         capabilities.supports_search = true;
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(20))
+            .pool_idle_timeout(Duration::from_secs(90))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
         Self {
             account,
             capabilities,
             cookie_header,
             cached_token: Mutex::new(None),
             user_id: Mutex::new(None),
+            client,
         }
-    }
-
-    fn http_client() -> Result<reqwest::Client, ProviderError> {
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .build()
-            .map_err(|e| ProviderError::Transport(crate::error::TransportError::Reqwest(e)))
     }
 
     /// Минтит web-токен из cookie сессии (POST login.vk.ru/?act=web_token).
@@ -207,8 +207,8 @@ impl VkProvider {
         if self.cookie_header.is_empty() {
             return Err(ProviderError::AuthorizationRequired);
         }
-        let client = Self::http_client()?;
-        let resp = client
+        let resp = self
+            .client
             .post(WEB_TOKEN_URL)
             .header("cookie", self.cookie_header.clone())
             .header("origin", "https://vk.ru")
@@ -266,11 +266,11 @@ impl VkProvider {
                 }
                 fresh
             };
-            let client = Self::http_client()?;
             let mut body: Vec<(&str, String)> = form.to_vec();
             body.push(("access_token", token));
             body.push(("v", WEB_API_VERSION.to_owned()));
-            let resp = client
+            let resp = self
+                .client
                 .post(format!(
                     "{WEB_API}/{method}?v={WEB_API_VERSION}&client_id={WEB_CLIENT_ID}"
                 ))

@@ -7,7 +7,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 rust-version = "1.85"
@@ -33,6 +33,7 @@ time = { version = "0.3", features = ["serde"] }
 governor = "0.8"
 strsim = "0.11"
 sha1 = "0.10"
+unicode-normalization = "0.1"
 url = "2"
 zeroize = "1"
 

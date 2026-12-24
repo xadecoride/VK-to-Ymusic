@@ -173,34 +173,126 @@ fn flex_runs_text(item: &serde_json::Value, index: usize) -> String {
     }
 }
 
-fn artists_at(item: &serde_json::Value, index: usize) -> Vec<String> {
-    let path = format!(
-        "/flexColumns/{index}/musicResponsiveListItemFlexColumnRenderer/text/runs"
-    );
-    let runs = match item.pointer(&path).and_then(|v| v.as_array()) {
-        Some(r) => r.clone(),
-        None => return vec![],
-    };
-    let mut names: Vec<String> = Vec::new();
-    for run in &runs {
-        let has_nav = run.get("navigationEndpoint").is_some();
-        if has_nav {
-            if let Some(text) = run.get("text").and_then(|t| t.as_str()) {
+fn metadata_page_type(run: &serde_json::Value) -> Option<&str> {
+    run.pointer(
+        "/navigationEndpoint/browseEndpoint/browseEndpointContextSupportedConfigs/browseEndpointContextMusicConfig/pageType",
+    )
+    .and_then(|v| v.as_str())
+}
+
+/// Разбирает гибкие колонки ответа поиска/списка:
+/// 0 - название, 1 - артисты + альбом + длительность (новый формат)
+/// либо отдельные колонки (старый формат).
+/// Возвращает (артисты, загрузчик, альбом, длительность).
+fn parse_item_metadata(
+    item: &serde_json::Value,
+) -> (Vec<String>, Option<String>, Option<String>, Option<u32>) {
+    let mut artists: Vec<String> = Vec::new();
+    let mut uploader: Option<String> = None;
+    let mut album: Option<String> = None;
+    let mut duration: Option<u32> = None;
+
+    if let Some(columns) = item.get("flexColumns").and_then(|v| v.as_array()) {
+        for (col_idx, column) in columns.iter().enumerate() {
+            if col_idx == 0 {
+                continue;
+            }
+            let Some(runs) = column
+                .pointer("/musicResponsiveListItemFlexColumnRenderer/text/runs")
+                .and_then(|v| v.as_array())
+            else {
+                continue;
+            };
+            for run in runs {
+                let Some(text) = run.get("text").and_then(|v| v.as_str()) else {
+                    continue;
+                };
                 let text = text.trim();
-                if !text.is_empty() {
-                    names.push(text.to_owned());
+                if text.is_empty()
+                    || text == "•"
+                    || text == "|"
+                    || text.eq_ignore_ascii_case("video")
+                    || text.eq_ignore_ascii_case("song")
+                {
+                    continue;
+                }
+                match metadata_page_type(run) {
+                    Some("MUSIC_PAGE_TYPE_ARTIST") => {
+                        if !artists.iter().any(|a| a == text) {
+                            artists.push(text.to_owned());
+                        }
+                    }
+                    Some("MUSIC_PAGE_TYPE_USER_CHANNEL") => {
+                        if uploader.is_none() {
+                            uploader = Some(text.to_owned());
+                        }
+                    }
+                    Some("MUSIC_PAGE_TYPE_ALBUM") => {
+                        if album.is_none() {
+                            album = Some(text.to_owned());
+                        }
+                    }
+                    None => {
+                        if let Some(ms) = parse_duration_text(text) {
+                            if duration.is_none() {
+                                duration = Some(ms);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
     }
-    if names.is_empty() {
-        let joined = flex_runs_text(item, index);
-        let joined = joined.trim();
-        if !joined.is_empty() {
-            names.push(joined.to_owned());
+
+    // Для UGC-загрузок отдельного артиста нет: загрузчик становится
+    // кандидатом в исполнители, а матчер дополнительно проверяет заголовок.
+    if artists.is_empty() {
+        if let Some(name) = uploader.as_ref() {
+            artists.push(name.clone());
         }
     }
-    names
+
+    // Старый формат: колонка 1 целиком артисты, колонка 2 альбом или длительность.
+    if artists.is_empty() {
+        let fallback = flex_runs_text(item, 1);
+        for part in fallback.split('•').map(str::trim) {
+            if part.is_empty() || parse_duration_text(part).is_some() {
+                continue;
+            }
+            let lower = part.to_lowercase();
+            if lower.contains("views")
+                || lower.contains("plays")
+                || matches!(lower.as_str(), "video" | "song" | "single" | "ep" | "album")
+            {
+                continue;
+            }
+            if artists.is_empty() {
+                artists.push(part.to_owned());
+            } else if album.is_none() {
+                album = Some(part.to_owned());
+            }
+        }
+    }
+    if duration.is_none() {
+        duration = item
+            .pointer("/fixedColumns/0/musicResponsiveListItemFixedColumnRenderer/text/runs/0/text")
+            .and_then(|v| v.as_str())
+            .and_then(parse_duration_text)
+            .or_else(|| parse_duration_text(&flex_runs_text(item, 3)))
+            .or_else(|| parse_duration_text(&flex_runs_text(item, 2)));
+    }
+    if album.is_none() {
+        let candidate = flex_runs_text(item, 2);
+        let trimmed = candidate.trim();
+        if !trimmed.is_empty() && parse_duration_text(trimmed).is_none() {
+            let lower = trimmed.to_lowercase();
+            if !lower.contains("views") && !lower.contains("plays") {
+                album = Some(trimmed.to_owned());
+            }
+        }
+    }
+    (artists, uploader, album, duration)
 }
 
 fn find_video_id(value: &serde_json::Value) -> Option<String> {
@@ -224,27 +316,30 @@ fn find_video_id(value: &serde_json::Value) -> Option<String> {
 }
 
 fn track_from_list_item(item: &serde_json::Value) -> Option<Track> {
-    let video_id = find_video_id(item)?;
+    // ID берём из навигации заголовка или playlistItemData.
+    let title_run_video_id = item
+        .pointer("/flexColumns/0/musicResponsiveListItemFlexColumnRenderer/text/runs/0/navigationEndpoint/watchEndpoint/videoId")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let video_id = title_run_video_id
+        .or_else(|| {
+            item.get("playlistItemData")
+                .and_then(|d| d.get("videoId"))
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        })
+        .or_else(|| find_video_id(item))?;
     let title = flex_runs_text(item, 0).trim().to_owned();
     if title.is_empty() {
         return None;
     }
-    let artist_names = artists_at(item, 1);
-    let duration_ms = item
-        .pointer("/fixedColumns/0/musicResponsiveListItemFixedColumnRenderer/text/runs/0/text")
-        .and_then(|v| v.as_str())
-        .and_then(parse_duration_text)
-        .or_else(|| parse_duration_text(&flex_runs_text(item, 3)))
-        .or_else(|| parse_duration_text(&flex_runs_text(item, 2)));
-    let album_text = flex_runs_text(item, 2);
-    let album = if parse_duration_text(&album_text).is_some() || album_text.trim().is_empty() {
-        None
-    } else {
-        Some(AlbumMetadata {
-            title: album_text.trim().to_owned(),
-            provider_album_id: None,
-        })
-    };
+    let (artist_names, _uploader, album_title, duration_ms) = parse_item_metadata(item);
+    let album = album_title.filter(|t| !t.is_empty()).map(|title| AlbumMetadata {
+        title,
+        provider_album_id: None,
+    });
     let version = detect_version(&title);
 
     Some(Track {
@@ -303,25 +398,84 @@ pub fn parse_list_items(value: &serde_json::Value) -> Vec<Track> {
 }
 
 fn find_continuation_token(value: &serde_json::Value) -> Option<String> {
-    match value {
-        serde_json::Value::Object(map) => {
-            if let Some(token) = map
-                .get("continuation")
-                .and_then(|v| v.as_str())
-                .filter(|s| s.len() > 16)
-            {
-                return Some(token.to_owned());
-            }
-            for child in map.values() {
-                if let Some(found) = find_continuation_token(child) {
-                    return Some(found);
+    // Сначала ищем именно следующую страницу списка: continuationItemRenderer
+    // с continuationCommand.token. В ответе есть и другие continuation
+    // (например, у чипов-фильтров), их брать нельзя.
+    fn next_page(value: &serde_json::Value) -> Option<String> {
+        match value {
+            serde_json::Value::Object(map) => {
+                if let Some(item) = map.get("continuationItemRenderer") {
+                    if let Some(token) = item
+                        .pointer("/continuationEndpoint/continuationCommand/token")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                    {
+                        return Some(token.to_owned());
+                    }
                 }
+                for child in map.values() {
+                    if let Some(found) = next_page(child) {
+                        return Some(found);
+                    }
+                }
+                None
             }
-            None
+            serde_json::Value::Array(items) => items.iter().find_map(next_page),
+            _ => None,
         }
-        serde_json::Value::Array(items) => items.iter().find_map(find_continuation_token),
-        _ => None,
     }
+
+    fn continuation_command(value: &serde_json::Value) -> Option<String> {
+        match value {
+            serde_json::Value::Object(map) => {
+                if let Some(token) = map
+                    .get("continuationCommand")
+                    .and_then(|cmd| cmd.get("token"))
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                {
+                    return Some(token.to_owned());
+                }
+                for child in map.values() {
+                    if let Some(found) = continuation_command(child) {
+                        return Some(found);
+                    }
+                }
+                None
+            }
+            serde_json::Value::Array(items) => items.iter().find_map(continuation_command),
+            _ => None,
+        }
+    }
+
+    fn legacy_continuation(value: &serde_json::Value) -> Option<String> {
+        match value {
+            serde_json::Value::Object(map) => {
+                for key in ["nextContinuationData", "reloadContinuationData"] {
+                    if let Some(token) = map
+                        .get(key)
+                        .and_then(|d| d.get("continuation"))
+                        .and_then(|v| v.as_str())
+                        .filter(|s| s.len() > 16)
+                    {
+                        return Some(token.to_owned());
+                    }
+                }
+                for child in map.values() {
+                    if let Some(found) = legacy_continuation(child) {
+                        return Some(found);
+                    }
+                }
+                None
+            }
+            serde_json::Value::Array(items) => items.iter().find_map(legacy_continuation),
+            _ => None,
+        }
+    }
+
+    next_page(value)
+        .or_else(|| continuation_command(value))
+        .or_else(|| legacy_continuation(value))
 }
 
 pub struct YoutubeMusicProvider {
@@ -329,6 +483,7 @@ pub struct YoutubeMusicProvider {
     capabilities: ProviderCapabilities,
     headers: HashMap<String, String>,
     visitor_cache: Mutex<Option<String>>,
+    client: reqwest::Client,
 }
 
 impl YoutubeMusicProvider {
@@ -343,19 +498,18 @@ impl YoutubeMusicProvider {
         capabilities.reorder_tracks = true;
         capabilities.idempotency_keys = false;
         capabilities.supports_search = true;
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(25))
+            .pool_idle_timeout(Duration::from_secs(90))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
         Self {
             account,
             capabilities,
             headers,
             visitor_cache: Mutex::new(None),
+            client,
         }
-    }
-
-    fn http_client() -> Result<reqwest::Client, ProviderError> {
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs(25))
-            .build()
-            .map_err(|e| ProviderError::Transport(crate::error::TransportError::Reqwest(e)))
     }
 
     fn user_agent(&self) -> String {
@@ -367,7 +521,6 @@ impl YoutubeMusicProvider {
 
     async fn visitor_id(
         &self,
-        client: &reqwest::Client,
         cookie: &str,
     ) -> Option<String> {
         if let Some(v) = self.headers.get("x-goog-visitor-id").filter(|s| !s.is_empty()) {
@@ -378,7 +531,8 @@ impl YoutubeMusicProvider {
                 return Some(v.clone());
             }
         }
-        let resp = client
+        let resp = self
+            .client
             .get(ORIGIN)
             .header("cookie", cookie)
             .header("user-agent", self.user_agent())
@@ -412,8 +566,8 @@ impl YoutubeMusicProvider {
             .or_else(|| self.headers.get("authorization").cloned())
             .ok_or(ProviderError::AuthorizationRequired)?;
 
-        let client = Self::http_client()?;
-        let visitor = self.visitor_id(&client, &cookie).await;
+        let client = &self.client;
+        let visitor = self.visitor_id(&cookie).await;
         let authuser = self
             .headers
             .get("x-goog-authuser")
@@ -633,10 +787,36 @@ impl MusicProvider for YoutubeMusicProvider {
         })
     }
 
+    async fn search_text(
+        &self,
+        query_text: &str,
+        songs_only: bool,
+        _cancel: CancellationToken,
+    ) -> Result<Vec<TrackCandidate>, ProviderError> {
+        let mut extra = serde_json::json!({"query": query_text});
+        if songs_only {
+            extra["params"] = serde_json::Value::String(SONGS_FILTER_PARAMS.to_owned());
+        }
+        let value = self.post_inner_tube("search", extra).await?;
+        let mut tracks = parse_list_items(&value);
+        // Видео-результаты без страницы артиста иногда не содержат
+        // длительность; оставляем их как есть, матчер это учитывает.
+        tracks.truncate(20);
+        Ok(tracks
+            .into_iter()
+            .enumerate()
+            .map(|(idx, track)| TrackCandidate {
+                relevance: 1.0 - (idx as f32) * 0.01,
+                source: super::CandidateSource::Search,
+                track,
+            })
+            .collect())
+    }
+
     async fn search_tracks(
         &self,
         query: &TrackQuery,
-        _cancel: CancellationToken,
+        cancel: CancellationToken,
     ) -> Result<Vec<TrackCandidate>, ProviderError> {
         let query_text = if query.artists.is_empty() {
             query.title.clone()
@@ -644,28 +824,13 @@ impl MusicProvider for YoutubeMusicProvider {
             format!("{} - {}", query.artists.join(", "), query.title)
         };
 
-        // Сначала поиск только песен, затем общий (фолбэк).
-        for use_filter in [true, false] {
-            let mut extra = serde_json::json!({"query": query_text});
-            if use_filter {
-                extra["params"] = serde_json::Value::String(SONGS_FILTER_PARAMS.to_owned());
-            }
-            let value = self.post_inner_tube("search", extra).await?;
-            let tracks = parse_list_items(&value);
-            if !tracks.is_empty() {
-                return Ok(tracks
-                    .into_iter()
-                    .enumerate()
-                    .take(10)
-                    .map(|(idx, track)| TrackCandidate {
-                        relevance: 1.0 - (idx as f32) * 0.01,
-                        source: super::CandidateSource::Search,
-                        track,
-                    })
-                    .collect());
-            }
+        let songs = self
+            .search_text(&query_text, true, cancel.clone())
+            .await?;
+        if !songs.is_empty() {
+            return Ok(songs);
         }
-        Ok(vec![])
+        self.search_text(&query_text, false, cancel).await
     }
 }
 
@@ -746,5 +911,51 @@ mod tests {
         assert_eq!(tracks[0].key.remote_id, "abcDEF12345");
         assert_eq!(tracks[0].artists[0].name, "Imagine Dragons");
         assert_eq!(tracks[0].duration_ms, Some(200_000));
+    }
+
+    #[test]
+    fn picks_next_page_continuation_not_chip_filter() {
+        let v = serde_json::json!({
+            "header": {"chipCloudRenderer": {"chips": [{"navigationEndpoint": {
+                "continuation": {"reloadContinuationData": {"continuation": "chip-token-that-is-long-enough"}}
+            }}]}},
+            "contents": {"musicPlaylistShelfRenderer": {"contents": [
+                {"continuationItemRenderer": {"continuationEndpoint": {
+                    "continuationCommand": {"token": "next-page-token"}
+                }}}
+            ]}}
+        });
+        assert_eq!(find_continuation_token(&v).as_deref(), Some("next-page-token"));
+    }
+
+    #[test]
+    fn parses_new_layout_with_artist_page_type_and_ugc_uploader() {
+        let v = serde_json::json!({
+            "contents": {"musicResponsiveListItemRenderer": {
+                "flexColumns": [
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+                        {"text": "The Weeknd - Die For You (Slowed + Reverb)",
+                         "navigationEndpoint": {"watchEndpoint": {"videoId": "slowed12345"}}}
+                    ]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [
+                        {"text": "Video"},
+                        {"text": " • "},
+                        {"text": "Canwe Talk?", "navigationEndpoint": {"browseEndpoint": {
+                            "browseEndpointContextSupportedConfigs": {
+                                "browseEndpointContextMusicConfig": {"pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"}
+                            }
+                        }}},
+                        {"text": " • "},
+                        {"text": "4:12"}
+                    ]}}}
+                ]
+            }}
+        });
+        let tracks = parse_list_items(&v);
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].key.remote_id, "slowed12345");
+        assert_eq!(tracks[0].artists[0].name, "Canwe Talk?");
+        assert_eq!(tracks[0].duration_ms, Some(252_000));
+        assert!(tracks[0].album.is_none());
     }
 }

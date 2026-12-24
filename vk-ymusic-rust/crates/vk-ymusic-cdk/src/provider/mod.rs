@@ -63,4 +63,15 @@ pub trait MusicProvider: Send + Sync {
         query: &TrackQuery,
         cancel: CancellationToken,
     ) -> Result<Vec<TrackCandidate>, ProviderError>;
+
+    /// Поиск по произвольной строке с опциональным фильтром песен.
+    /// Нужен движку для фолбэков по slowed/reverb/sped up.
+    async fn search_text(
+        &self,
+        _query_text: &str,
+        _songs_only: bool,
+        _cancel: CancellationToken,
+    ) -> Result<Vec<TrackCandidate>, ProviderError> {
+        Err(ProviderError::Unsupported)
+    }
 }
